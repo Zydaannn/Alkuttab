@@ -35,3 +35,12 @@
    - **Peta Grid 2D:** 4 Tim membangun jembatan dari sudut masing-masing menuju Oasis di tengah arena.
    - **Mekanik Energi:** Memasang petak jembatan mengurangi Energi. Jika Energi habis di tengah permainan, siswa klik **"Isi Energi"** dan menjawab soal kilat *Kitabah* untuk melanjutkan.
    - **Mekanik Duel:** Jika ujung jembatan dua tim bersentuhan, muncul *pop-up* **Duel Cepat 15 Detik** di layar anggota kedua tim—tim dengan akumulasi jawaban benar terbanyak merebut petak tersebut hingga *timer* permainan habis.
+   ## 4. Identitas Pengguna & Ruang Guru (Satu Web Terpadu)
+- **Masuk Siswa:** Tanpa email/password. Siswa cukup mengisi **Nama** saat pertama membuka web. Di balik layar, sistem membuat `studentId` unik otomatis di `localStorage` agar data siswa dengan nama kembar tidak saling menimpa.
+- **Masuk Guru (Keamanan PIN):** Tersedia tombol khusus **"Masuk Guru"** di halaman awal yang dilindungi **PIN Rahasia** (tanpa sistem login email yang rumit).
+- **Isi Ruang Guru (Dashboard Terpadu):**
+  1. **Pantauan Belajar Live:** Melihat daftar siswa aktif, progres baca Materi, skor Kuis 5 Indikator, serta jumlah Energi masing-masing (tersambung penuh saat Firebase aktif di Tahap 5).
+  2. **Kontrol Game Jisr Al-Kalam:** Membuat Kode Room, memantau 4 Tim, memulai/mengatur timer, dan layar proyektor peta jembatan.
+  3. **Rekap Nilai:** Tombol ekspor data progres & skor kelas ke format `.csv`.
+  4. **Slot Ekspansi Materi:** Tab *"Kelola Materi"* yang sudah disiapkan tempatnya di UI (status *"Segera Hadir"* untuk prototipe 3 Des; penambahan bab saat ini langsung melalui arsitektur modular `/data/chapters/` agar tidak merusak desain).
+- **Slot Panduan Video Remotion:** Komponen modal panduan pertama kali (`localStorage`) + tombol ikon `?` sudah terpasang rapi sejak awal, siap diisi file `.mp4` pendek di `/public/videos/` tanpa mengubah tata letak web.

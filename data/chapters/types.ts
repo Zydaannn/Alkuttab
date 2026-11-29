@@ -1,0 +1,59 @@
+export type ChapterStatus = "active" | "coming-soon";
+
+export interface MufrodatItem {
+  id: string;
+  arabic: string;
+  transliteration: string;
+  meaning: string;
+  emoji: string;
+  audioPath: string;
+}
+
+export interface SentencePattern {
+  id: string;
+  title: string;
+  structure: string;
+  explanation: string;
+  examples: {
+    arabic: string;
+    transliteration: string;
+    meaning: string;
+  }[];
+}
+
+export type KitabahIndicator =
+  | 1 // Menyusun huruf menjadi kata
+  | 2 // Menyusun kata acak menjadi kalimat
+  | 3 // Dikte audio + Virtual Keyboard Arab
+  | 4 // Menyalin / menulis sesuai contoh
+  | 5; // Mengidentifikasi bentuk kata / pola kalimat
+
+export interface QuizQuestion {
+  id: string;
+  indicator: KitabahIndicator;
+  indicatorLabel: string;
+  prompt: string;
+  arabicPrompt?: string;
+  audioPath?: string;
+  fragments?: string[]; // Untuk indikator 1 & 2 (huruf atau kata acak)
+  options?: string[]; // Untuk indikator 5 (pilihan identifikasi)
+  answer: string;
+  hint?: string;
+  energyReward: number;
+}
+
+export interface ChapterData {
+  id: string;
+  number: number;
+  slug: string;
+  titleLatin: string;
+  titleArabic: string;
+  meaning: string;
+  description: string;
+  status: ChapterStatus;
+  accentColor: string;
+  customWidget?: string; // Optional Widget Slot (RULES.md §6)
+  mufrodat: MufrodatItem[];
+  patterns: SentencePattern[];
+  quiz: QuizQuestion[];
+}

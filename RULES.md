@@ -34,3 +34,7 @@
 - Bekerjalah bertahap satu per satu sesuai instruksi user. JANGAN membangun seluruh fitur dalam satu kali respons.
 - JANGAN pernah melakukan *hardcode* isi bab di komponen halaman—selalu baca dari `/data/chapters/`.
 - Di setiap akhir tahap, berikan langkah singkat cara mengetes di browser/HP dan tunggu konfirmasi "OKE LANJUT" sebelum membuat *commit* Git dan pindah ke tahap berikutnya.
+## 6. Isolasi Fitur Per Bab, Daftar Bab & Keamanan PIN Guru
+- **Struktur 3 Bab Awal:** Halaman utama menampilkan Bab 1: `Hiwayati (هِوَايَتِي)` [Aktif], Bab 2: `As-Sa'ah (السَّاعَةُ)` [Segera Hadir], dan Bab 3: `Yaumiyyatuna (يَوْمِيَّاتُنَا)` [Segera Hadir].
+- **Optional Widget Slot (Anti-Rusak Saat Tambah Fitur):** Jika di masa depan sebuah bab butuh komponen interaktif khusus (misalnya widget jam analog untuk *As-Sa'ah*), WAJIB dibuat sebagai komponen terisolasi di `/components/widgets/` dan dipanggil secara opsional berdasarkan properti data bab (misal `customWidget?: string`). DILARANG mengubah struktur inti komponen bab yang sudah ada.
+- **Keamanan PIN Guru:** Verifikasi PIN untuk "Masuk Guru" wajib melalui API route ringan (`/api/verify-pin`) yang membaca *environment variable* `TEACHER_PIN` (dengan nilai bawaan sementara `2026` jika belum diatur di Vercel), sehingga PIN tidak terekspos di kode browser siswa dan dapat diganti kapan saja lewat dashboard Vercel.
