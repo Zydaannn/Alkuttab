@@ -5,12 +5,12 @@ export const bab1Hiwayati: ChapterData = {
   number: 1,
   slug: "hiwayati",
   titleLatin: "Hiwayati",
-  titleArabic: "هِوَايَتِي",
+  titleArabic: "الهِوَايَةُ",
   meaning: "Hobiku",
   description:
     "Mengenal kosakata hobi, pola Jumlah Ismiyah & Fi'liyah sederhana, latihan tulis Papan Khat, dan kuis 5 indikator Maharah Kitabah.",
   status: "active",
-  accentColor: "#159A8C",
+  accentColor: "#1B355C",
   mufrodat: [
     {
       id: "muf-01",

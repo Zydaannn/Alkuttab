@@ -10,7 +10,7 @@ export const bab2AsSaah: ChapterData = {
   description:
     "Belajar menyebutkan jam, bilangan waktu, dan jadwal kegiatan harian dengan bantuan widget jam interaktif.",
   status: "coming-soon",
-  accentColor: "#0F5C52",
+  accentColor: "#C9963B",
   customWidget: "analog-clock",
   mufrodat: [],
   patterns: [],
