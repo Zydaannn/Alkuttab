@@ -1,40 +1,45 @@
-# RULES.md — Standar Kode, Desain & Workflow Alkuttab (الكُتَّاب)
+# RULES.md — Standar Kode, Desain & Workflow Alkuttab (الكُتَّاب) v2
 
-## 1. Tech Stack & Prinsip Biaya Nol (Free Tier)
-- Gunakan **Next.js (App Router) + TypeScript + Tailwind CSS** (siap deploy gratis di Vercel).
-- Database *realtime* menggunakan **Firebase Realtime Database** (hanya diintegrasikan mulai Tahap 5).
-- DILARANG menginstal Remotion di dalam repositori ini. Video panduan cukup berupa file `.mp4` statis di `/public/videos/`.
+## 1. Hierarki Aturan (Jika Menggunakan Skill Desain Seperti Impeccable)
+- Gunakan skill desain (seperti *Impeccable*) untuk mengoptimalkan kualitas tipografi, proporsi jarak (*whitespace*), kedalaman visual, kontras, dan mikro-interaksi agar 100% bebas dari tampilan generik (*AI slop*).
+- Namun, **palet warna Lapis–Terakota (anti-hijau), tata letak Mobile-First, teks Arab RTL, dan arsitektur data modular di file ini bersifat MUTLAK** dan tidak boleh ditimpa oleh default skill mana pun.
 
-## 2. Aturan Audio & Aset (Kode Wajib Bersih)
-- DILARANG memakai Web Speech API (`speechSynthesis`) atau live TTS API di dalam kode web.
-- Semua audio dikte & mufrodat wajib memutar file `.mp3` statis dari `/public/audio/` yang dipetakan di file data bab.
-- Untuk membuat file MP3 awal, jalankan skrip Python sementara (`edge-tts`, suara `ar-SA-ZariyahNeural`, teks Arab berharakat lengkap) di luar folder `src/` atau `app/`, lalu HAPUS skrip sementara tersebut setelah file `.mp3` berhasil tersimpan.
+## 2. Tech Stack & Prinsip Biaya Nol (Free Tier)
+- Framework: **Next.js (App Router) + TypeScript + Tailwind CSS + `lucide-react`**.
+- Database *realtime*: **Firebase Realtime Database** (hanya dipasang mulai Tahap 5).
+- DILARANG menginstal Remotion di repositori ini (video panduan cukup file `.mp4` statis di `/public/videos/`).
+- DILARANG memakai Web Speech API (`speechSynthesis`) atau live TTS API. Semua audio membaca file `.mp3` lokal dari `/public/audio/`.
 
-## 3. Design System "Modern Oasis" (Anti-AI Slop & Mobile-First)
-- DILARANG membuat tampilan dark-mode neon/ungu generik.
-- **Mobile-First:** Di layar HP wajib gunakan Bottom Navigation Bar dan area sentuh minimal `44x44px`. Sidebar kiri hanya tampil di layar desktop (tampilan Host/Proyektor).
-- **Palet Warna:**
-  - Background utama: `#FAF6F0` (Krem Perkamen Hangat)
-  - Kartu / Surface: `#FFFFFF` dengan border `#E8E2D5`, sudut lembut (`rounded-2xl` / `rounded-3xl`), bayangan halus.
-  - Primary (Hero Banner & Aksi Utama): `#159A8C` dan `#0F5C52` (Hijau Toska/Zamrud Oasis)
-  - Accent 1 (Energi / Highlight): `#FBBF24` (Kuning Hangat)
-  - Accent 2 (Duel / Aksen Ceria): `#F46A5B` (Koral Hangat)
-  - Teks Utama: `#1F2937`
-- **Tipografi Arab (WAJIB):**
-  - Load Google Fonts `Noto Naskh Arabic` (untuk teks belajar/soal) dan `Plus Jakarta Sans` (untuk teks UI Indonesia).
-  - Logo utama bertuliskan **الكُتَّاب** (dengan harakat jelas agar tidak terbaca *Al-Kitab*) disertai label `Alkuttab`.
-  - Setiap elemen teks Arab wajib memiliki `dir="rtl"`, `lang="ar"`, ukuran minimal `text-2xl`, dan `leading-loose` agar harakat tidak bertabrakan.
+## 3. Design System "Lapis Manuskrip & Editorial Terakota" (STRICTLY NO GREEN)
+- **PANTANGAN KERAS:** DILARANG memakai warna hijau/toska/emerald dalam bentuk apa pun (termasuk untuk status sukses—gunakan biru lapis atau emas kuningan lembut sebagai penanda selesai/aktif), DILARANG membuat gaya *dashboard admin* datar generik, dan DILARANG memakai gaya kartun 3D imut / neon.
+- **Arah Estetika Hybrid:** Perpaduan kehangatan *editorial illustrated book* dengan ketenangan *contemporary Islamic museum gallery*. Gunakan permukaan bertekstur kertas halus, garis tepi tipis (*hairline border*), bayangan lembut yang realistis, dan tombol aksi berdimensi (*tactile button*) yang terasa mantap disentuh jari.
+- **Palet Warna Wajib:**
+  - Background Utama: `#FAF5EB` (Krem Perkamen Hangat) dengan tekstur *grain* kertas sangat tipis dan ornamen garis geometris Islami ultra-samar (opacity 3–5%).
+  - Surface / Kartu: `#FFFDF9` (Gading Bersih) dengan border `#E6DAC6`.
+  - Primary (Aksen Elegan, Judul & Elemen Utama): `#1B355C` & `#122440` (Biru Lapis Lazuli).
+  - Action / CTA Utama: `#D8633C` (Terakota Hangat) dengan hover `#BF502B`.
+  - Accent / Highlight Energi & Ornamen: `#C9963B` (Emas Kuningan Redup).
+  - Teks Utama: `#1E1B18` (Tinta Arang Hangat) & Teks Sekunder `#665E54`.
+- **Tipografi & Judul Murni Arab:**
+  - Load Google Fonts: `Amiri` (untuk judul kaligrafi & teks Arab editorial), `Noto Naskh Arabic` (untuk isi mufrodat, soal, dan teks belajar agar harakat jelas), `Fraunces` atau `Playfair Display` (opsional untuk tajuk editorial halus), serta `Plus Jakarta Sans` (untuk antarmuka UI Indonesia).
+  - Logo utama bertuliskan **الكُتَّاب** (dengan harakat jelas).
+  - Setiap teks Arab WAJIB memiliki `dir="rtl"`, `lang="ar"`, ukuran minimal `text-2xl`, dan `leading-loose`.
+  - **Judul Bab Murni Arab (Bentuk Ma'rifah Normal, TANPA huruf Latin & TANPA dhamir):**
+    - Bab 1: **الهِوَايَةُ** (Aktif)
+    - Bab 2: **السَّاعَةُ** (Segera Hadir)
+    - Bab 3: **اليَوْمِيَّاتُ** (Segera Hadir)
 
-## 4. Aturan Khusus Whiteboard (Anti-Bug Sentuhan HP)
-- Wajib menggunakan HTML5 `<canvas>` dengan **Pointer Events** (`onPointerDown`, `onPointerMove`, `onPointerUp`).
-- Wajib memasang CSS `touch-action: none` pada kanvas agar layar HP tidak ikut ter-scroll saat menulis.
-- Wajib menyinkronkan resolusi internal kanvas dengan `window.devicePixelRatio` dan menghitung koordinat presisi memakai `canvas.getBoundingClientRect()`.
+## 4. Arsitektur Halaman & Slot 3D Scroll Sequence
+- **Halaman Gerbang (`/` — Landing Page):**
+  - Menyediakan komponen `<ManuscriptScrollHero />` berbasis HTML5 `<canvas>` yang membaca urutan gambar `.webp` dari folder `/public/sequence/` (`frame-001.webp` dst.) yang dikendalikan oleh *scroll* pengguna.
+  - **Fallback Cerdas:** Jika folder `/public/sequence/` belum terisi gambar *sequence*, otomatis menampilkan gambar statis `/public/hero-kitab.png` (dengan efek *parallax* halus dan *radial blend* ke `#FAF5EB`) tanpa *error* 404 di konsol.
+  - Di akhir *scroll*, tampilkan kartu masuk **Nama Siswa** (`studentId` unik otomatis di `localStorage`) + tombol Terakota **"Mulai Belajar"** yang membawa siswa ke `/belajar`. Jika siswa sudah pernah mengisi nama, tampilkan tombol pintas halus di header (*"Lanjut Belajar →"*).
+  - Tombol kecil **"Masuk Guru"** tetap di pojok kanan atas menuju verifikasi `/api/verify-pin` (PIN bawaan `2026`, dapat diubah via env `TEACHER_PIN`).
+- **Halaman Belajar (`/belajar` dan `/bab/[slug]`):**
+  - Bebas animasi 3D berat; tetap satu tema Lapis–Terakota–Perkamen.
+  - Mobile-First: Bottom Navigation Bar di layar HP (area sentuh minimal `44x44px`), navigasi samping tipis hanya muncul di desktop.
 
-## 5. Aturan Eksekusi & Git Safety
-- Bekerjalah bertahap satu per satu sesuai instruksi user. JANGAN membangun seluruh fitur dalam satu kali respons.
-- JANGAN pernah melakukan *hardcode* isi bab di komponen halaman—selalu baca dari `/data/chapters/`.
-- Di setiap akhir tahap, berikan langkah singkat cara mengetes di browser/HP dan tunggu konfirmasi "OKE LANJUT" sebelum membuat *commit* Git dan pindah ke tahap berikutnya.
-## 6. Isolasi Fitur Per Bab, Daftar Bab & Keamanan PIN Guru
-- **Struktur 3 Bab Awal:** Halaman utama menampilkan Bab 1: `Hiwayati (هِوَايَتِي)` [Aktif], Bab 2: `As-Sa'ah (السَّاعَةُ)` [Segera Hadir], dan Bab 3: `Yaumiyyatuna (يَوْمِيَّاتُنَا)` [Segera Hadir].
-- **Optional Widget Slot (Anti-Rusak Saat Tambah Fitur):** Jika di masa depan sebuah bab butuh komponen interaktif khusus (misalnya widget jam analog untuk *As-Sa'ah*), WAJIB dibuat sebagai komponen terisolasi di `/components/widgets/` dan dipanggil secara opsional berdasarkan properti data bab (misal `customWidget?: string`). DILARANG mengubah struktur inti komponen bab yang sudah ada.
-- **Keamanan PIN Guru:** Verifikasi PIN untuk "Masuk Guru" wajib melalui API route ringan (`/api/verify-pin`) yang membaca *environment variable* `TEACHER_PIN` (dengan nilai bawaan sementara `2026` jika belum diatur di Vercel), sehingga PIN tidak terekspos di kode browser siswa dan dapat diganti kapan saja lewat dashboard Vercel.
+## 5. Aturan Whiteboard, Isolasi Bab & Git Safety
+- Whiteboard Papan Khat wajib memakai HTML5 `<canvas>` dengan Pointer Events, `touch-action: none`, `window.devicePixelRatio`, dan `getBoundingClientRect()`.
+- Semua data bab wajib dibaca dari `/data/chapters/` (dengan dukungan opsional `customWidget?: string` di `/components/widgets/`).
+- Bekerja bertahap satu per satu, selalu verifikasi `next build` tanpa error, lalu berhenti menunggu konfirmasi user.
