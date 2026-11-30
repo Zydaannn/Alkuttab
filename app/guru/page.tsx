@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { Download, LogOut, Radio, Swords, Table2, BookPlus, type LucideIcon } from "lucide-react";
 import AppShell, { type NavItem } from "@/components/AppShell";
 import { isTeacherAuthenticated, setTeacherAuthenticated } from "@/lib/student";
-import { Home, GraduationCap } from "lucide-react";
+import { GraduationCap } from "lucide-react";
 
 const GURU_NAV: NavItem[] = [
-  { label: "Beranda", href: "/", icon: Home },
   { label: "Ruang Guru", href: "/guru", icon: GraduationCap },
 ];
 
@@ -93,6 +92,7 @@ export default function GuruPage() {
   return (
     <AppShell
       nav={GURU_NAV}
+      logoHref="/guru"
       topRight={
         <button type="button" onClick={logout} className="btn-paper">
           <LogOut className="h-4 w-4" strokeWidth={1.9} />

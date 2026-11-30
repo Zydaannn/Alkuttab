@@ -6,75 +6,108 @@ import { useAssetsStatus } from "@/lib/useAssetsStatus";
 const FALLBACK_SRC = "/hero-kitab.jpg";
 const frameSrc = (i: number) => `/sequence/frame-${String(i).padStart(3, "0")}.webp`;
 
+interface ManuscriptScrollHeroProps {
+  /** Jumlah frame sequence yang terdeteksi dari server agar tidak ada jeda fallback. */
+  initialSequenceCount?: number;
+}
+
 /**
- * Hero manuskrip. Dua mode:
- *  - Sequence: bila /public/sequence/frame-001.webp dst. ada, kanvas memutar
- *    frame mengikuti scroll.
- *  - Fallback: gambar statis hero-kitab dengan parallax/scale halus.
- * Keduanya dilebur ke latar perkamen lewat radial edge blend.
- * Ketersediaan sequence ditanyakan lewat /api/assets-status agar tidak ada 404.
+ * Babak 2 — Full Scroll Animasi 3D Manuskrip.
+ * - Jika /public/sequence/frame-001.webp dst. tersedia, kanvas memutar urutan
+ *   frame secara halus mengikuti pergerakan scroll pengguna.
+ * - Jika belum tersedia, menampilkan gambar statis /hero-kitab.jpg dengan
+ *   parallax/scale halus tanpa error 404.
+ * - Warna latar studio krem diselaraskan dengan tepi frame video + radial edge
+ *   mask halus agar menyatu 100% tanpa garis kotak.
  */
-export default function ManuscriptScrollHero() {
-  const { sequenceCount, ready } = useAssetsStatus();
+export default function ManuscriptScrollHero({
+  initialSequenceCount,
+}: ManuscriptScrollHeroProps) {
+  const assets = useAssetsStatus();
+  const sequenceCount =
+    typeof initialSequenceCount === "number"
+      ? initialSequenceCount
+      : assets.ready
+        ? assets.sequenceCount
+        : 0;
+  const useSequence = sequenceCount > 1;
+
   const trackRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const framesRef = useRef<HTMLImageElement[]>([]);
-  const useSequence = ready && sequenceCount > 1;
+  const progressRef = useRef(0);
+  const lastFrameRef = useRef(-1);
 
-  // Preload sequence
+  const drawFrame = (p: number, force = false) => {
+    const canvas = canvasRef.current;
+    const imgs = framesRef.current;
+    if (!canvas || !imgs.length) return;
+
+    let idx = Math.min(imgs.length - 1, Math.max(0, Math.round(p * (imgs.length - 1))));
+    while (idx > 0 && !imgs[idx]?.complete) idx--;
+    const im = imgs[idx];
+    if (!im?.complete || !im.naturalWidth) return;
+    if (!force && idx === lastFrameRef.current) return;
+
+    lastFrameRef.current = idx;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const s = Math.min(cw / im.naturalWidth, ch / im.naturalHeight);
+    const w = im.naturalWidth * s;
+    const h = im.naturalHeight * s;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(im, (cw - w) / 2, (ch - h) / 2, w, h);
+  };
+
+  // Preload urutan frame .webp
   useEffect(() => {
     if (!useSequence) return;
+    let alive = true;
     const imgs: HTMLImageElement[] = [];
+
     for (let i = 1; i <= sequenceCount; i++) {
       const im = new Image();
       im.decoding = "async";
+      if (i === 1) {
+        im.onload = () => {
+          if (alive) drawFrame(progressRef.current, true);
+        };
+      }
       im.src = frameSrc(i);
       imgs.push(im);
     }
+
     framesRef.current = imgs;
+    lastFrameRef.current = -1;
+    drawFrame(progressRef.current, true);
+
     return () => {
+      alive = false;
       framesRef.current = [];
     };
   }, [useSequence, sequenceCount]);
 
-  // Scroll progress → CSS var (+ canvas frame)
+  // Sinkronisasi scroll -> progres kanvas / parallax
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
     let raf = 0;
-    let lastFrame = -1;
 
-    const draw = (p: number) => {
-      const canvas = canvasRef.current;
-      const imgs = framesRef.current;
-      if (!canvas || !imgs.length) return;
-      let idx = Math.min(imgs.length - 1, Math.floor(p * imgs.length));
-      // pakai frame terdekat yang sudah termuat
-      while (idx > 0 && !imgs[idx].complete) idx--;
-      const im = imgs[idx];
-      if (!im?.complete || !im.naturalWidth || idx === lastFrame) return;
-      lastFrame = idx;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      const cw = canvas.width;
-      const ch = canvas.height;
-      const s = Math.min(cw / im.naturalWidth, ch / im.naturalHeight);
-      const w = im.naturalWidth * s;
-      const h = im.naturalHeight * s;
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.drawImage(im, (cw - w) / 2, (ch - h) / 2, w, h);
-    };
-
-    const update = () => {
+    const update = (force = false) => {
       raf = 0;
       const rect = track.getBoundingClientRect();
       const range = rect.height - window.innerHeight;
       const p = range > 0 ? Math.min(1, Math.max(0, -rect.top / range)) : 0;
+      progressRef.current = p;
       track.style.setProperty("--p", p.toFixed(4));
-      draw(p);
+      if (useSequence) drawFrame(p, force);
     };
+
     const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
+      if (!raf) raf = requestAnimationFrame(() => update(false));
     };
 
     const sizeCanvas = () => {
@@ -84,83 +117,98 @@ export default function ManuscriptScrollHero() {
       const r = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.round(r.width * dpr));
       canvas.height = Math.max(1, Math.round(r.height * dpr));
-      lastFrame = -1;
-      update();
+      update(true);
     };
 
-    update();
     sizeCanvas();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", sizeCanvas);
-    const t = window.setInterval(() => (lastFrame = -1), 600); // redraw saat frame baru termuat
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", sizeCanvas);
-      window.clearInterval(t);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [useSequence]);
 
-  const mask =
+  const sequenceMask =
+    "radial-gradient(ellipse 48% 46% at 50% 51%, #000 58%, rgb(0 0 0 / 0.78) 74%, rgb(0 0 0 / 0.25) 89%, transparent 99%)";
+  const fallbackMask =
     "radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, rgb(0 0 0 / 0.55) 86%, transparent 99%)";
 
   return (
-    <div
+    <section
       ref={trackRef}
+      aria-label="Animasi manuskrip Alkuttab"
       className="relative"
-      style={{ height: useSequence ? "320svh" : "165svh", ["--p" as string]: 0 }}
+      style={{
+        height: useSequence ? "340svh" : "165svh",
+        ["--p" as string]: 0,
+        background: useSequence
+          ? "linear-gradient(180deg, #faf5eb 0%, #f3e4ce 8%, #efe0c8 50%, #f2e3cc 90%, #faf5eb 100%)"
+          : undefined,
+      }}
     >
       <div className="sticky top-0 flex h-svh items-center justify-center overflow-hidden">
-        {/* ornamen geometris samar */}
-        <div
-          aria-hidden
-          className="ornament-lattice absolute inset-0"
-          style={{
-            maskImage: "radial-gradient(ellipse 80% 70% at 50% 45%, #000 20%, transparent 90%)",
-            WebkitMaskImage:
-              "radial-gradient(ellipse 80% 70% at 50% 45%, #000 20%, transparent 90%)",
-          }}
-        />
-
-        <div className="rise relative -mt-6 flex flex-col items-center sm:-mt-2">
+        {useSequence ? (
+          /* Pencahayaan studio hangat menyamai gradasi kiri-bawah ke kanan-atas frame video */
           <div
-            className="relative aspect-square w-[min(112vw,74svh)] sm:w-[min(88vw,70svh)]"
+            aria-hidden
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(ellipse 85% 75% at 22% 82%, rgb(252 241 226 / 0.72), transparent 65%), radial-gradient(ellipse 75% 70% at 84% 18%, rgb(225 205 178 / 0.55), transparent 65%)",
+            }}
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="ornament-lattice pointer-events-none absolute inset-0"
+            style={{
+              maskImage: "radial-gradient(ellipse 80% 70% at 50% 45%, #000 20%, transparent 90%)",
+              WebkitMaskImage:
+                "radial-gradient(ellipse 80% 70% at 50% 45%, #000 20%, transparent 90%)",
+            }}
+          />
+        )}
+
+        {useSequence ? (
+          <div
+            className="relative aspect-video w-[min(100vw,1220px)] max-h-[88svh]"
+            style={{
+              WebkitMaskImage: sequenceMask,
+              maskImage: sequenceMask,
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              role="img"
+              aria-label="Kitab manuskrip terbuka dengan pena kaligrafi"
+              className="h-full w-full"
+            />
+          </div>
+        ) : (
+          <div
+            className="relative aspect-square w-[min(108vw,74svh)] sm:w-[min(86vw,70svh)]"
             style={{
               transform:
                 "translate3d(0, calc(var(--p) * -3.5%), 0) scale(calc(1 + var(--p) * 0.09))",
               willChange: "transform",
-              WebkitMaskImage: mask,
-              maskImage: mask,
+              WebkitMaskImage: fallbackMask,
+              maskImage: fallbackMask,
               mixBlendMode: "multiply",
             }}
           >
-            {useSequence ? (
-              <canvas
-                ref={canvasRef}
-                role="img"
-                aria-label="Kitab manuskrip terbuka dengan pena kaligrafi"
-                className="h-full w-full"
-              />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={FALLBACK_SRC}
-                alt="Kitab manuskrip terbuka dengan pena kaligrafi"
-                className="h-full w-full object-contain"
-                draggable={false}
-                fetchPriority="high"
-              />
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={FALLBACK_SRC}
+              alt="Kitab manuskrip terbuka dengan pena kaligrafi"
+              className="h-full w-full object-contain"
+              draggable={false}
+              fetchPriority="high"
+            />
           </div>
-
-          <p
-            className="absolute bottom-[7%] max-w-[22ch] text-balance text-center text-[0.95rem] leading-snug text-ink-soft sm:bottom-[4%] sm:text-base"
-            style={{ opacity: "calc(1 - var(--p) * 2.4)" }}
-          >
-            Menulis Arab dengan tangan, selangkah demi selangkah.
-          </p>
-        </div>
+        )}
       </div>
-    </div>
+    </section>
   );
 }

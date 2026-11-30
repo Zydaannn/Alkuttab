@@ -1,21 +1,28 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, CircleHelp, Gamepad2, Home, PenLine, type LucideIcon } from "lucide-react";
-import Logo from "./Logo";
-import type { ReactNode } from "react";
+import {
+  ArrowUpLeft,
+  CircleHelp,
+  Gamepad2,
+  Home,
+  MoreVertical,
+  PenLine,
+  type LucideIcon,
+} from "lucide-react";
+import AlkuttabLogo from "./AlkuttabLogo";
 
-interface NavItem {
+export interface NavItem {
   label: string;
   href?: string;
   icon: LucideIcon;
   soon?: boolean;
 }
 
-const NAV: NavItem[] = [
-  { label: "Beranda", href: "/", icon: Home },
-  { label: "Belajar", href: "/belajar", icon: BookOpen },
+const DEFAULT_NAV: NavItem[] = [
+  { label: "Beranda", href: "/belajar", icon: Home },
   { label: "Latihan", icon: PenLine, soon: true },
   { label: "Game", icon: Gamepad2, soon: true },
 ];
@@ -25,17 +32,77 @@ interface Props {
   onOpenGuide?: () => void;
   topRight?: ReactNode;
   nav?: NavItem[];
+  logoHref?: string;
 }
 
-export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }: Props) {
+export default function AppShell({
+  children,
+  onOpenGuide,
+  topRight,
+  nav = DEFAULT_NAV,
+  logoHref = "/belajar",
+}: Props) {
   const pathname = usePathname();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const renderItem = (item: NavItem, mobile: boolean) => {
+  const isActive = (item: NavItem) => {
+    if (!item.href) return false;
+    if (item.href === "/belajar") {
+      return pathname === "/belajar" || pathname.startsWith("/bab/");
+    }
+    return pathname === item.href || pathname.startsWith(`${item.href}/`);
+  };
+
+  const renderDesktopItem = (item: NavItem) => {
     const Icon = item.icon;
-    const active = item.href && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
-    const cls = `group relative flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[0.7rem] font-semibold transition-colors ${
+    const active = isActive(item);
+    const cls = `group flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+      active
+        ? "bg-brass/20 text-lapis"
+        : item.soon
+          ? "cursor-not-allowed text-ink-soft/55"
+          : "text-ink-soft hover:bg-parchment-deep/75 hover:text-lapis"
+    }`;
+
+    const inner = (
+      <>
+        <Icon className="h-5 w-5 shrink-0" strokeWidth={active ? 2.1 : 1.7} />
+        <span className="truncate">{item.label}</span>
+        {item.soon && (
+          <span className="ml-auto rounded-full border border-rule bg-parchment px-2 py-0.5 text-[0.65rem] font-medium text-ink-soft">
+            Segera
+          </span>
+        )}
+      </>
+    );
+
+    if (item.href && !item.soon) {
+      return (
+        <Link
+          key={item.label}
+          href={item.href}
+          className={cls}
+          aria-current={active ? "page" : undefined}
+        >
+          {inner}
+        </Link>
+      );
+    }
+
+    return (
+      <span key={item.label} className={cls} aria-disabled="true">
+        {inner}
+      </span>
+    );
+  };
+
+  const renderMobileItem = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = isActive(item);
+    const cls = `group relative flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[0.7rem] font-semibold transition-colors ${
       active ? "text-lapis" : item.soon ? "text-ink-soft/60" : "text-ink-soft hover:text-lapis"
-    } ${mobile ? "flex-1" : "w-16"}`;
+    }`;
+
     const inner = (
       <>
         <span
@@ -49,11 +116,21 @@ export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }:
         {item.soon && <span className="sr-only"> (segera hadir)</span>}
       </>
     );
-    return item.href && !item.soon ? (
-      <Link key={item.label} href={item.href} className={cls} aria-current={active ? "page" : undefined}>
-        {inner}
-      </Link>
-    ) : (
+
+    if (item.href && !item.soon) {
+      return (
+        <Link
+          key={item.label}
+          href={item.href}
+          className={cls}
+          aria-current={active ? "page" : undefined}
+        >
+          {inner}
+        </Link>
+      );
+    }
+
+    return (
       <span key={item.label} className={`${cls} cursor-not-allowed`} aria-disabled="true">
         {inner}
       </span>
@@ -61,7 +138,11 @@ export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }:
   };
 
   return (
-    <div className="relative min-h-svh md:pl-20">
+    <div
+      className={`relative min-h-svh transition-[padding-left] duration-300 ease-[var(--ease-out-expo)] ${
+        sidebarOpen ? "md:pl-56" : "md:pl-0"
+      }`}
+    >
       <div
         aria-hidden
         className="ornament-lattice pointer-events-none fixed inset-0"
@@ -71,20 +152,53 @@ export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }:
         }}
       />
 
-      {/* sisi tipis (desktop) */}
-      <nav
+      {/* Sidebar kiri (desktop) — bisa di-collapse secara halus */}
+      <aside
+        id="desktop-sidebar"
         aria-label="Navigasi utama"
-        className="fixed inset-y-0 left-0 z-30 hidden w-20 flex-col items-center gap-2 border-r border-rule bg-ivory/85 py-6 backdrop-blur-sm md:flex"
+        aria-hidden={!sidebarOpen}
+        className={`fixed inset-y-0 left-0 z-30 hidden w-56 flex-col border-r border-rule bg-ivory/90 px-4 py-6 backdrop-blur-sm transition-transform duration-300 ease-[var(--ease-out-expo)] md:flex ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"
+        }`}
       >
-        <Logo size="sm" className="mb-6" />
-        {nav.map((i) => renderItem(i, false))}
-      </nav>
+        <div className="mb-7 flex items-center px-2">
+          <AlkuttabLogo size="sm" href={logoHref} />
+        </div>
+
+        <nav className="flex flex-col gap-1.5">{nav.map(renderDesktopItem)}</nav>
+
+        <div className="mt-auto border-t border-rule/80 pt-4">
+          <Link
+            href="/"
+            className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-medium text-ink-soft transition-colors hover:bg-parchment-deep/60 hover:text-lapis"
+          >
+            <ArrowUpLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+            Halaman Depan
+          </Link>
+        </div>
+      </aside>
 
       <header className="sticky top-0 z-20 border-b border-rule/70 bg-parchment/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
-          <div className="md:hidden">
-            <Logo size="sm" />
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+          <div className="flex items-center gap-2.5">
+            {/* Tombol ikon titik tiga / toggle sidebar di pojok kiri atas (desktop) */}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-controls="desktop-sidebar"
+              aria-expanded={sidebarOpen}
+              aria-label={sidebarOpen ? "Sembunyikan menu samping" : "Tampilkan menu samping"}
+              title={sidebarOpen ? "Sembunyikan menu" : "Tampilkan menu"}
+              className="hidden h-11 w-11 place-items-center rounded-xl border border-rule bg-ivory/80 text-lapis shadow-sm transition-colors hover:border-brass hover:bg-ivory md:grid"
+            >
+              <MoreVertical className="h-5 w-5" strokeWidth={1.9} />
+            </button>
+
+            <div className={sidebarOpen ? "md:hidden" : "block"}>
+              <AlkuttabLogo size="sm" href={logoHref} />
+            </div>
           </div>
+
           <div className="ml-auto flex items-center gap-2">
             {topRight}
             {onOpenGuide && (
@@ -92,7 +206,7 @@ export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }:
                 type="button"
                 onClick={onOpenGuide}
                 aria-label="Buka panduan"
-                className="grid h-11 w-11 place-items-center rounded-full border border-rule bg-ivory text-lapis shadow-sm hover:border-brass"
+                className="grid h-11 w-11 place-items-center rounded-full border border-rule bg-ivory text-lapis shadow-sm transition-colors hover:border-brass"
               >
                 <CircleHelp className="h-5 w-5" strokeWidth={1.8} />
               </button>
@@ -103,17 +217,26 @@ export default function AppShell({ children, onOpenGuide, topRight, nav = NAV }:
 
       <div className="relative mx-auto max-w-5xl px-5 pb-32 pt-8 sm:px-8 md:pb-16 md:pt-12">
         {children}
+
+        {/* Tautan kecil Halaman Depan di bagian paling bawah (layar HP) */}
+        <div className="mt-12 border-t border-rule/70 pt-5 md:hidden">
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-lapis"
+          >
+            <ArrowUpLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+            Halaman Depan
+          </Link>
+        </div>
       </div>
 
-      {/* Bottom Nav (HP) */}
+      {/* Bottom Navigation Bar (HP) */}
       <nav
         aria-label="Navigasi utama"
         className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-rule bg-ivory/95 px-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden"
       >
-        {nav.map((i) => renderItem(i, true))}
+        {nav.map(renderMobileItem)}
       </nav>
     </div>
   );
 }
-
-export type { NavItem };
