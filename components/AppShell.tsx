@@ -12,7 +12,6 @@ import {
   PenLine,
   type LucideIcon,
 } from "lucide-react";
-import { CHAPTERS } from "@/data/chapters";
 import AlkuttabLogo from "./AlkuttabLogo";
 
 export interface NavItem {
@@ -23,18 +22,10 @@ export interface NavItem {
   soon?: boolean;
 }
 
-const ACTIVE_CHAPTER_SLUG =
-  CHAPTERS.find((c) => c.status === "active")?.slug ?? CHAPTERS[0]?.slug ?? "hiwayati";
-
 const DEFAULT_NAV: NavItem[] = [
   { id: "beranda", label: "Beranda", href: "/belajar", icon: Home },
-  {
-    id: "latihan",
-    label: "Latihan",
-    href: `/bab/${ACTIVE_CHAPTER_SLUG}?tab=kuis`,
-    icon: PenLine,
-  },
-  { id: "game", label: "Game", icon: Gamepad2, soon: true },
+  { id: "latihan", label: "Latihan", href: "/latihan", icon: PenLine },
+  { id: "game", label: "Game", href: "/game", icon: Gamepad2 },
 ];
 
 interface Props {
@@ -64,7 +55,11 @@ export default function AppShell({
     if (!item.href) return false;
     const baseHref = item.href.split("?")[0];
     if (baseHref === "/belajar") {
-      return pathname === "/belajar" || pathname.startsWith("/bab/");
+      return (
+        pathname === "/belajar" ||
+        pathname.startsWith("/bab/") ||
+        pathname.startsWith("/kamus")
+      );
     }
     return pathname === baseHref || pathname.startsWith(`${baseHref}/`);
   };

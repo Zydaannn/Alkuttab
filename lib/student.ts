@@ -6,10 +6,22 @@ export interface StudentProfile {
   completedQuizKeys?: string[];
 }
 
+export interface CanvasSubmission {
+  id: string;
+  studentName: string;
+  imageDataUrl: string;
+  note: string;
+  createdAt: string;
+  grade?: string;
+}
+
 const STUDENT_STORAGE_KEY = "alkuttab_student_profile";
+const CANVAS_SUBMISSIONS_KEY = "alkuttab_canvas_submissions";
 const GUIDE_SEEN_KEY = "alkuttab_guide_seen";
 const TEACHER_AUTH_KEY = "alkuttab_teacher_auth";
 export const STUDENT_UPDATED_EVENT = "alkuttab:student-updated";
+export const INITIAL_STUDENT_ENERGY = 50;
+export const CANVAS_PRACTICE_ENERGY_REWARD = 15;
 
 function notifyStudentUpdated(): void {
   if (typeof window !== "undefined") {
@@ -33,7 +45,8 @@ export function getStudentProfile(): StudentProfile | null {
     if (!parsed?.studentId || !parsed?.name) return null;
     return {
       ...parsed,
-      energy: typeof parsed.energy === "number" ? parsed.energy : 50,
+      energy:
+        typeof parsed.energy === "number" ? parsed.energy : INITIAL_STUDENT_ENERGY,
       completedQuizKeys: Array.isArray(parsed.completedQuizKeys)
         ? parsed.completedQuizKeys
         : [],
@@ -48,7 +61,7 @@ export function saveStudentProfile(name: string): StudentProfile {
   const profile: StudentProfile = {
     studentId: existing?.studentId ?? generateStudentId(),
     name: name.trim(),
-    energy: existing?.energy ?? 50,
+    energy: existing?.energy ?? INITIAL_STUDENT_ENERGY,
     createdAt: existing?.createdAt ?? new Date().toISOString(),
     completedQuizKeys: existing?.completedQuizKeys ?? [],
   };
@@ -60,9 +73,8 @@ export function saveStudentProfile(name: string): StudentProfile {
 }
 
 /**
- * Menambahkan Energi siswa dari kuis ke localStorage.
- * Jika `quizKey` diberikan dan sudah pernah diselesaikan, tidak menambah ulang
- * agar Energi tetap adil, namun tetap mengembalikan profil terbaru.
+ * Hadiah Energi dari Kuis — strictly SATU KALI per soal (`quizKey`).
+ * Tidak dapat dipakai untuk isi ulang Energi berulang-ulang.
  */
 export function rewardQuizEnergy(
   amount: number,
@@ -88,6 +100,89 @@ export function rewardQuizEnergy(
   }
 
   return { profile: updated, rewarded: true };
+}
+
+/**
+ * Hadiah Energi dari latihan menulis di Papan Khat (+15 Energi secara bawaan).
+ * Dipakai untuk mengisi ulang Energi siswa sekaligus saat mengirim tulisan ke Ruang Guru.
+ */
+export function rewardCanvasPractice(
+  amount: number = CANVAS_PRACTICE_ENERGY_REWARD
+): StudentProfile | null {
+  const existing = getStudentProfile();
+  if (!existing) return null;
+
+  const updated: StudentProfile = {
+    ...existing,
+    energy: existing.energy + amount,
+  };
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
+    notifyStudentUpdated();
+  }
+
+  return updated;
+}
+
+/** Mengambil daftar kiriman tulisan Papan Khat dari localStorage (sebelum Firebase Tahap 5). */
+export function getCanvasSubmissions(): CanvasSubmission[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CANVAS_SUBMISSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CanvasSubmission[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Menyimpan kiriman tulisan Papan Khat ke localStorage sekaligus memberi +15 Energi. */
+export function saveCanvasSubmission(input: {
+  imageDataUrl: string;
+  note: string;
+  studentName?: string;
+}): { submission: CanvasSubmission; profile: StudentProfile | null } {
+  const currentProfile = getStudentProfile();
+  const id =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? `sub_${crypto.randomUUID().slice(0, 12)}`
+      : `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const submission: CanvasSubmission = {
+    id,
+    studentName: (input.studentName ?? currentProfile?.name ?? "Siswa").trim(),
+    imageDataUrl: input.imageDataUrl,
+    note: input.note.trim(),
+    createdAt: new Date().toISOString(),
+  };
+
+  if (typeof window !== "undefined") {
+    const existing = getCanvasSubmissions();
+    window.localStorage.setItem(
+      CANVAS_SUBMISSIONS_KEY,
+      JSON.stringify([submission, ...existing])
+    );
+  }
+
+  const profile = rewardCanvasPractice();
+  return { submission, profile };
+}
+
+/** Memberikan catatan/nilai guru pada kiriman tulisan Papan Khat di localStorage. */
+export function gradeCanvasSubmission(
+  submissionId: string,
+  grade: string
+): CanvasSubmission[] {
+  const list = getCanvasSubmissions();
+  const next = list.map((item) =>
+    item.id === submissionId ? { ...item, grade: grade.trim() } : item
+  );
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(CANVAS_SUBMISSIONS_KEY, JSON.stringify(next));
+  }
+  return next;
 }
 
 export function clearStudentProfile(): void {
