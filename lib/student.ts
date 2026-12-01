@@ -138,12 +138,34 @@ export function getCanvasSubmissions(): CanvasSubmission[] {
   }
 }
 
-/** Menyimpan kiriman tulisan Papan Khat ke localStorage sekaligus memberi +15 Energi. */
+export const GAME_ROUND_ENERGY_COST = 5;
+
+/** Mengurangi Energi (mis. bermain 1 ronde Jisr Al-Kalam). Gagal bila Energi kurang. */
+export function spendEnergy(amount: number): {
+  ok: boolean;
+  profile: StudentProfile | null;
+} {
+  const existing = getStudentProfile();
+  if (!existing) return { ok: false, profile: null };
+  if (existing.energy < amount) return { ok: false, profile: existing };
+
+  const updated: StudentProfile = { ...existing, energy: existing.energy - amount };
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
+    notifyStudentUpdated();
+  }
+  return { ok: true, profile: updated };
+}
+
+/**
+ * Menyimpan kiriman tulisan Papan Khat ke localStorage sekaligus memberi +15 Energi.
+ * Energi hanya diberikan bila kiriman benar-benar tersimpan.
+ */
 export function saveCanvasSubmission(input: {
   imageDataUrl: string;
   note: string;
   studentName?: string;
-}): { submission: CanvasSubmission; profile: StudentProfile | null } {
+}): { submission: CanvasSubmission; profile: StudentProfile | null; stored: boolean } {
   const currentProfile = getStudentProfile();
   const id =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -158,16 +180,31 @@ export function saveCanvasSubmission(input: {
     createdAt: new Date().toISOString(),
   };
 
+  let stored = false;
   if (typeof window !== "undefined") {
     const existing = getCanvasSubmissions();
-    window.localStorage.setItem(
-      CANVAS_SUBMISSIONS_KEY,
-      JSON.stringify([submission, ...existing])
-    );
+    try {
+      window.localStorage.setItem(
+        CANVAS_SUBMISSIONS_KEY,
+        JSON.stringify([submission, ...existing])
+      );
+      stored = true;
+    } catch {
+      // Kuota penuh: simpan hanya 8 kiriman terbaru lalu coba lagi.
+      try {
+        window.localStorage.setItem(
+          CANVAS_SUBMISSIONS_KEY,
+          JSON.stringify([submission, ...existing.slice(0, 7)])
+        );
+        stored = true;
+      } catch {
+        stored = false;
+      }
+    }
   }
 
-  const profile = rewardCanvasPractice();
-  return { submission, profile };
+  const profile = stored ? rewardCanvasPractice() : getStudentProfile();
+  return { submission, profile, stored };
 }
 
 /** Memberikan catatan/nilai guru pada kiriman tulisan Papan Khat di localStorage. */

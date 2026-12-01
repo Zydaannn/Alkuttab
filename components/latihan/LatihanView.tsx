@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ClipboardCheck, PenLine, Zap, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, PenLine, type LucideIcon } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import EnergyBadge from "@/components/EnergyBadge";
 import GuideModal from "@/components/GuideModal";
 import QuizTab from "@/components/chapter/QuizTab";
+import KhatBoard from "@/components/latihan/KhatBoard";
 import { CHAPTERS } from "@/data/chapters";
-import { CANVAS_PRACTICE_ENERGY_REWARD, markGuideSeen } from "@/lib/student";
+import { markGuideSeen } from "@/lib/student";
 import { useStudent } from "@/lib/useStudent";
 
 type LatihanTabId = "kuis" | "papan-khat";
@@ -181,43 +182,7 @@ export default function LatihanView() {
           <QuizTab chapterId={chapter.id} questions={chapter.quiz} />
         )}
 
-        {activeTab === "papan-khat" && (
-          <section className="paper px-6 py-12 text-center sm:px-10 sm:py-16">
-            <span
-              className="mx-auto grid h-16 w-16 place-items-center rounded-full text-lapis"
-              style={{
-                background: "radial-gradient(circle at 35% 30%, #fffaf0, #f1e2c4)",
-                boxShadow:
-                  "0 0 0 1px rgb(201 150 59 / 0.55), 0 0 0 5px #faf5eb, 0 0 0 6px rgb(201 150 59 / 0.28)",
-              }}
-            >
-              <PenLine className="h-7 w-7" strokeWidth={1.6} />
-            </span>
-
-            <p
-              lang="ar"
-              dir="rtl"
-              className="mt-5 font-calligraphy text-3xl font-bold leading-loose text-lapis sm:text-4xl"
-            >
-              لَوْحَةُ الخَطِّ
-            </p>
-            <h2 className="mt-1 text-xl font-bold text-lapis">Papan Khat Interaktif</h2>
-            <p className="mx-auto mt-2 max-w-[50ch] text-sm leading-relaxed text-ink-soft">
-              Kanvas latihan menebalkan huruf dan menulis bebas untuk dikirim ke Ruang Guru
-              segera dibuka di tahap berikutnya.
-            </p>
-
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-brass bg-brass/15 px-4 py-1.5 text-xs font-bold text-lapis-deep">
-                <Zap className="h-3.5 w-3.5 text-brass-deep" fill="currentColor" />
-                +{CANVAS_PRACTICE_ENERGY_REWARD} Energi setiap kiriman tulisan
-              </span>
-              <span className="inline-flex items-center rounded-full border border-rule bg-parchment px-3.5 py-1.5 text-xs font-semibold text-brass-deep">
-                Segera Hadir · Tahap 3
-              </span>
-            </div>
-          </section>
-        )}
+        {activeTab === "papan-khat" && chapter && <KhatBoard words={chapter.mufrodat} />}
       </div>
 
       <GuideModal
