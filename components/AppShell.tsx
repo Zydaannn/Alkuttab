@@ -47,6 +47,7 @@ export default function AppShell({
 }: Props) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const showMobileBottomNav = nav.length > 1;
 
   const isActive = (item: NavItem) => {
     if (activeSection && item.id) {
@@ -226,7 +227,11 @@ export default function AppShell({
         </div>
       </header>
 
-      <main className="relative z-0 mx-auto max-w-5xl px-4 pb-32 pt-5 sm:px-8 md:pb-14 md:pt-7">
+      <main
+        className={`relative z-0 mx-auto max-w-5xl px-4 pt-5 sm:px-8 md:pb-14 md:pt-7 ${
+          showMobileBottomNav ? "pb-32" : "pb-12"
+        }`}
+      >
         {children}
 
         {/* Tautan kecil Halaman Depan di bagian paling bawah (layar HP) */}
@@ -241,13 +246,15 @@ export default function AppShell({
         </div>
       </main>
 
-      {/* Bottom Navigation Bar (HP) */}
-      <nav
-        aria-label="Navigasi utama"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-rule bg-ivory/95 px-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden"
-      >
-        {nav.map(renderMobileItem)}
-      </nav>
+      {/* Bottom Navigation Bar (HP) — sembunyikan bila hanya ada 1 menu seperti Ruang Guru */}
+      {showMobileBottomNav && (
+        <nav
+          aria-label="Navigasi utama"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-rule bg-ivory/95 px-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden"
+        >
+          {nav.map(renderMobileItem)}
+        </nav>
+      )}
     </div>
   );
 }

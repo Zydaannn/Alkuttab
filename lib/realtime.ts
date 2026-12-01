@@ -3,6 +3,7 @@ import {
   increment,
   onValue,
   ref,
+  runTransaction,
   set,
   update,
 } from "firebase/database";
@@ -193,8 +194,15 @@ export async function pushSubmissionToFirebase(
   const db = getRealtimeDb();
   if (!db || !submission?.id) return false;
 
+  const updates: Record<string, unknown> = {
+    [`submissions/${submission.id}`]: submission,
+  };
+  if (submission.studentId && submission.studentId !== "local") {
+    updates[`studentSubmissions/${submission.studentId}/${submission.id}`] = submission;
+  }
+
   try {
-    await set(ref(db, `submissions/${submission.id}`), submission);
+    await update(ref(db), updates);
     return true;
   } catch {
     return false;
@@ -203,22 +211,58 @@ export async function pushSubmissionToFirebase(
 
 export async function gradeSubmissionInFirebase(
   submissionId: string,
+  studentId: string | undefined,
   grade: string,
   feedback: string
 ): Promise<boolean> {
   const db = getRealtimeDb();
   if (!db || !submissionId) return false;
 
+  const cleanGrade = grade.trim();
+  const cleanFeedback = feedback.trim();
+  const gradedAt = new Date().toISOString();
+
+  const updates: Record<string, unknown> = {
+    [`submissions/${submissionId}/grade`]: cleanGrade,
+    [`submissions/${submissionId}/feedback`]: cleanFeedback,
+    [`submissions/${submissionId}/gradedAt`]: gradedAt,
+  };
+
+  if (studentId && studentId !== "local") {
+    updates[`studentSubmissions/${studentId}/${submissionId}/grade`] = cleanGrade;
+    updates[`studentSubmissions/${studentId}/${submissionId}/feedback`] = cleanFeedback;
+    updates[`studentSubmissions/${studentId}/${submissionId}/gradedAt`] = gradedAt;
+  }
+
   try {
-    await update(ref(db, `submissions/${submissionId}`), {
-      grade: grade.trim(),
-      feedback: feedback.trim(),
-      gradedAt: new Date().toISOString(),
-    });
+    await update(ref(db), updates);
     return true;
   } catch {
     return false;
   }
+}
+
+function parseSubmissionMap(
+  val: Record<string, Partial<RemoteKhatSubmission>> | null
+): RemoteKhatSubmission[] {
+  if (!val) return [];
+  return Object.entries(val)
+    .map(([key, item]) => ({
+      id: item.id || key,
+      studentId: item.studentId || "local",
+      studentName: item.studentName || "Siswa",
+      wordTarget: item.wordTarget || "Tulis Bebas",
+      note: item.note || "",
+      imageDataUrl: item.imageDataUrl || "",
+      createdAt: item.createdAt || new Date(0).toISOString(),
+      grade: item.grade || "",
+      feedback: item.feedback || "",
+      gradedAt: item.gradedAt,
+    }))
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 }
 
 export function subscribeSubmissions(
@@ -235,28 +279,7 @@ export function subscribeSubmissions(
       ref(db, "submissions"),
       (snapshot) => {
         const val = snapshot.val() as Record<string, Partial<RemoteKhatSubmission>> | null;
-        if (!val) {
-          onData([], true);
-          return;
-        }
-        const list: RemoteKhatSubmission[] = Object.entries(val)
-          .map(([key, item]) => ({
-            id: item.id || key,
-            studentId: item.studentId || "local",
-            studentName: item.studentName || "Siswa",
-            wordTarget: item.wordTarget || "Tulis Bebas",
-            note: item.note || "",
-            imageDataUrl: item.imageDataUrl || "",
-            createdAt: item.createdAt || new Date(0).toISOString(),
-            grade: item.grade || "",
-            feedback: item.feedback || "",
-            gradedAt: item.gradedAt,
-          }))
-          .sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        onData(list, true);
+        onData(parseSubmissionMap(val), true);
       },
       () => {
         onData([], false);
@@ -266,6 +289,59 @@ export function subscribeSubmissions(
   } catch {
     onData([], false);
     return () => {};
+  }
+}
+
+/**
+ * Berlangganan khusus kiriman milik 1 siswa di jalur `studentSubmissions/{studentId}`.
+ * Tidak membutuhkan `.indexOn` di Firebase Rules dan tidak mengunduh gambar milik teman sekelas.
+ */
+export function subscribeStudentSubmissions(
+  studentId: string | undefined,
+  onData: (items: RemoteKhatSubmission[], connected: boolean) => void
+): () => void {
+  const db = getRealtimeDb();
+  if (!db || !studentId || studentId === "local") {
+    onData([], false);
+    return () => {};
+  }
+
+  try {
+    const unsub = onValue(
+      ref(db, `studentSubmissions/${studentId}`),
+      (snapshot) => {
+        const val = snapshot.val() as Record<string, Partial<RemoteKhatSubmission>> | null;
+        onData(parseSubmissionMap(val), true);
+      },
+      () => {
+        onData([], false);
+      }
+    );
+    return unsub;
+  } catch {
+    onData([], false);
+    return () => {};
+  }
+}
+
+/**
+ * Menghapus seluruh data uji coba (students, submissions, studentSubmissions, rooms)
+ * agar guru bisa memulai kelas nyata dari kondisi bersih.
+ */
+export async function clearAllTestDataInFirebase(): Promise<boolean> {
+  const db = getRealtimeDb();
+  if (!db) return false;
+
+  try {
+    await update(ref(db), {
+      students: null,
+      submissions: null,
+      studentSubmissions: null,
+      rooms: null,
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -394,58 +470,72 @@ export async function joinGameRoom(
       };
     }
 
-    const room = normalizeRoom(cleanCode, snap.val() as Partial<GameRoom>);
-    const existingPlayer = room.players?.[student.studentId];
-
-    let assignedTeam: TeamId;
-    if (existingPlayer && TEAM_MAP[existingPlayer.team]) {
-      assignedTeam = existingPlayer.team;
-      if (existingPlayer.name !== student.name) {
-        await update(ref(db, `rooms/${cleanCode}/players/${student.studentId}`), {
-          name: student.name,
-        });
-      }
-      return { ok: true, room, team: assignedTeam };
-    }
-
-    const counts: Record<TeamId, number> = {
-      lapis: 0,
-      terakota: 0,
-      emas: 0,
-      plum: 0,
-    };
-    for (const player of Object.values(room.players ?? {})) {
-      if (player?.team && counts[player.team] !== undefined) {
-        counts[player.team] += 1;
-      }
-    }
-
+    const playersRef = ref(db, `rooms/${cleanCode}/players`);
     const teamIds: TeamId[] = ["lapis", "terakota", "emas", "plum"];
-    const minCount = Math.min(...teamIds.map((t) => counts[t]));
-    const candidates = teamIds.filter((t) => counts[t] === minCount);
-    assignedTeam = candidates[Math.floor(Math.random() * candidates.length)];
+    let assignedTeam: TeamId = "lapis";
 
-    const newPlayer: RoomPlayer = {
-      studentId: student.studentId,
-      name: student.name,
-      team: assignedTeam,
-      points: 0,
-      joinedAt: Date.now(),
-    };
+    const txResult = await runTransaction(playersRef, (currentPlayers) => {
+      const playersMap: Record<string, RoomPlayer> =
+        currentPlayers && typeof currentPlayers === "object"
+          ? { ...(currentPlayers as Record<string, RoomPlayer>) }
+          : {};
 
-    await set(
-      ref(db, `rooms/${cleanCode}/players/${student.studentId}`),
-      newPlayer
+      const existing = playersMap[student.studentId];
+      if (existing && TEAM_MAP[existing.team]) {
+        assignedTeam = existing.team;
+        if (existing.name !== student.name) {
+          playersMap[student.studentId] = {
+            ...existing,
+            name: student.name,
+          };
+        }
+        return playersMap;
+      }
+
+      const counts: Record<TeamId, number> = {
+        lapis: 0,
+        terakota: 0,
+        emas: 0,
+        plum: 0,
+      };
+      for (const player of Object.values(playersMap)) {
+        if (player?.team && counts[player.team] !== undefined) {
+          counts[player.team] += 1;
+        }
+      }
+
+      const minCount = Math.min(...teamIds.map((t) => counts[t]));
+      const candidates = teamIds.filter((t) => counts[t] === minCount);
+      // Urutan deterministik + variasi ringan berdasarkan total pemain agar pembagian benar-benar merata
+      const totalPlayers = Object.keys(playersMap).length;
+      assignedTeam = candidates[totalPlayers % candidates.length];
+
+      playersMap[student.studentId] = {
+        studentId: student.studentId,
+        name: student.name,
+        team: assignedTeam,
+        points: 0,
+        joinedAt: Date.now(),
+      };
+
+      return playersMap;
+    });
+
+    if (!txResult.committed) {
+      return {
+        ok: false,
+        error: "Gagal bergabung ke ruang. Silakan coba ketuk Gabung lagi.",
+      };
+    }
+
+    const latestRoomSnap = await get(roomRef);
+    const updatedRoom = normalizeRoom(
+      cleanCode,
+      (latestRoomSnap.exists() ? latestRoomSnap.val() : snap.val()) as Partial<GameRoom>
     );
+    const finalTeam = updatedRoom.players?.[student.studentId]?.team ?? assignedTeam;
 
-    const updatedRoom: GameRoom = {
-      ...room,
-      players: {
-        ...(room.players ?? {}),
-        [student.studentId]: newPlayer,
-      },
-    };
-    return { ok: true, room: updatedRoom, team: assignedTeam };
+    return { ok: true, room: updatedRoom, team: finalTeam };
   } catch {
     return {
       ok: false,

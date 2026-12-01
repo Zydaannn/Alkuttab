@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, UserPen } from "lucide-react";
+import { ArrowRight, UserPen, UserPlus } from "lucide-react";
 import AlkuttabLogo from "@/components/AlkuttabLogo";
 import TeacherLogin from "@/components/TeacherLogin";
 import { saveStudentProfile } from "@/lib/student";
@@ -12,17 +12,17 @@ export default function StudentEntry() {
   const router = useRouter();
   const { student, loaded } = useStudent();
   const [name, setName] = useState("");
-  const [editing, setEditing] = useState(false);
+  const [editMode, setEditMode] = useState<"none" | "rename" | "new">("none");
   const [touched, setTouched] = useState(false);
   const [entering, setEntering] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (student) {
+    if (student && editMode === "none") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setName(student.name);
     }
-  }, [student]);
+  }, [student, editMode]);
 
   useEffect(() => {
     return () => {
@@ -30,7 +30,7 @@ export default function StudentEntry() {
     };
   }, []);
 
-  const showQuickContinue = loaded && !!student && !editing;
+  const showQuickContinue = loaded && !!student && editMode === "none";
   const invalid = touched && name.trim().length < 2;
 
   const beginTransition = () => {
@@ -49,7 +49,7 @@ export default function StudentEntry() {
     }
     setTouched(true);
     if (name.trim().length < 2) return;
-    saveStudentProfile(name);
+    saveStudentProfile(name, { asNewStudent: editMode === "new" });
     beginTransition();
   };
 
@@ -71,25 +71,49 @@ export default function StudentEntry() {
               <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(true);
-                setTouched(false);
-              }}
-              className="mt-4 inline-flex min-h-11 items-center gap-1.5 px-3 text-sm font-semibold text-ink-soft transition-colors hover:text-lapis"
-            >
-              <UserPen className="h-4 w-4" strokeWidth={1.8} />
-              Ganti nama siswa
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setName(student.name);
+                  setEditMode("rename");
+                  setTouched(false);
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-ink-soft transition-colors hover:text-lapis sm:text-sm"
+              >
+                <UserPen className="h-4 w-4" strokeWidth={1.8} />
+                Ubah ejaan nama
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setName("");
+                  setEditMode("new");
+                  setTouched(false);
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-terracotta-deep transition-colors hover:text-lapis sm:text-sm"
+              >
+                <UserPlus className="h-4 w-4" strokeWidth={1.8} />
+                Masuk sebagai siswa baru
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col items-center" noValidate>
             <label htmlFor="student-name" className="text-lg font-semibold text-lapis">
-              Siapa namamu?
+              {editMode === "new"
+                ? "Masuk sebagai siswa baru"
+                : editMode === "rename"
+                  ? "Ubah ejaan namamu"
+                  : "Siapa namamu?"}
             </label>
             <p className="mt-1 text-center text-sm text-ink-soft">
-              Cukup nama panggilan. Tanpa email, tanpa kata sandi.
+              {editMode === "new"
+                ? "Membuat profil baru dengan 50 Energi tanpa menimpa data siswa sebelumnya."
+                : editMode === "rename"
+                  ? "Energi dan progres belajarmu tetap tersimpan."
+                  : "Cukup nama panggilan. Tanpa email, tanpa kata sandi."}
             </p>
             <input
               id="student-name"
@@ -114,14 +138,14 @@ export default function StudentEntry() {
               className="btn-terracotta mt-7 w-full sm:w-auto sm:min-w-64"
               disabled={!loaded || entering}
             >
-              Mulai Belajar
+              {editMode === "rename" ? "Simpan & Lanjut" : "Mulai Belajar"}
             </button>
-            {editing && student && (
+            {editMode !== "none" && student && (
               <button
                 type="button"
                 onClick={() => {
                   setName(student.name);
-                  setEditing(false);
+                  setEditMode("none");
                 }}
                 className="mt-3 min-h-11 px-3 text-sm font-semibold text-ink-soft hover:text-lapis"
               >

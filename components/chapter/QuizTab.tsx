@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   Award,
   Check,
   CheckCircle2,
+  Gamepad2,
   Lightbulb,
+  PenLine,
   RotateCcw,
   Square,
   Volume2,
@@ -41,6 +44,21 @@ export default function QuizTab({ chapterId, questions }: Props) {
   const [feedback, setFeedback] = useState<FeedbackState>({ status: "idle" });
   const [sessionEarned, setSessionEarned] = useState(0);
   const [showSummary, setShowSummary] = useState(false);
+  const [useNativeKeyboard, setUseNativeKeyboard] = useState(false);
+  const [pasteBlockedNotice, setPasteBlockedNotice] = useState(false);
+  const textInputRef = useRef<HTMLInputElement>(null);
+
+  const toggleNativeKeyboard = () => {
+    setUseNativeKeyboard((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => textInputRef.current?.focus(), 40);
+      } else {
+        textInputRef.current?.blur();
+      }
+      return next;
+    });
+  };
 
   const completedKeys = student?.completedQuizKeys ?? [];
   const question = questions[index];
@@ -65,6 +83,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
     setTypedText("");
     setSelectedOption(null);
     setShowHint(false);
+    setPasteBlockedNotice(false);
     setFeedback({ status: "idle" });
   };
 
@@ -162,10 +181,18 @@ export default function QuizTab({ chapterId, questions }: Props) {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Link href="/latihan?tab=papan-khat" className="btn-terracotta">
+            <PenLine className="h-4 w-4" strokeWidth={2} />
+            Lanjut ke Papan Khat
+          </Link>
+          <Link href="/game" className="btn-paper">
+            <Gamepad2 className="h-4 w-4" strokeWidth={2} />
+            Main Jisr Al-Kalam
+          </Link>
           <button
             type="button"
             onClick={() => goToQuestion(0)}
-            className="btn-terracotta"
+            className="btn-paper"
           >
             <RotateCcw className="h-4 w-4" strokeWidth={2} />
             Ulangi dari Soal 1
@@ -227,7 +254,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
       </div>
 
       {/* Kartu Soal Aktif */}
-      <div className="paper p-6 sm:p-8">
+      <div className="paper p-4 sm:p-8">
         <p className="text-base font-bold leading-relaxed text-lapis sm:text-lg">
           {question.prompt}
         </p>
@@ -426,8 +453,10 @@ export default function QuizTab({ chapterId, questions }: Props) {
                 Jawaban bahasa Arab
               </label>
               <input
+                ref={textInputRef}
                 id="quiz-arabic-input"
                 type="text"
+                inputMode={useNativeKeyboard ? "text" : "none"}
                 dir="rtl"
                 lang="ar"
                 value={typedText}
@@ -441,6 +470,8 @@ export default function QuizTab({ chapterId, questions }: Props) {
               />
               <ArabicKeyboard
                 disabled={isLocked}
+                useNativeKeyboard={useNativeKeyboard}
+                onToggleNativeKeyboard={toggleNativeKeyboard}
                 onChar={(ch) => {
                   setTypedText((prev) => prev + ch);
                   setFeedback({ status: "idle" });
@@ -461,12 +492,12 @@ export default function QuizTab({ chapterId, questions }: Props) {
         {/* Indikator 4: Menyalin Teks + Keyboard Arab */}
         {question.indicator === 4 && question.arabicPrompt && (
           <div className="mt-6">
-            <div className="rounded-xl border border-brass/50 bg-parchment/85 px-5 py-4 text-center">
+            <div className="select-none rounded-xl border border-brass/50 bg-parchment/85 px-5 py-4 text-center">
               <p className="text-xs font-semibold text-brass-deep">Contoh yang disalin</p>
               <p
                 lang="ar"
                 dir="rtl"
-                className="mt-1 text-3xl font-bold leading-loose text-lapis sm:text-4xl"
+                className="mt-1 select-none text-3xl font-bold leading-loose text-lapis sm:text-4xl"
               >
                 {question.arabicPrompt}
               </p>
@@ -477,23 +508,39 @@ export default function QuizTab({ chapterId, questions }: Props) {
                 Salin teks Arab di sini
               </label>
               <input
+                ref={textInputRef}
                 id="quiz-copy-input"
                 type="text"
+                inputMode={useNativeKeyboard ? "text" : "none"}
                 dir="rtl"
                 lang="ar"
                 value={typedText}
                 disabled={isLocked}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setPasteBlockedNotice(true);
+                }}
+                onDrop={(e) => e.preventDefault()}
                 onChange={(e) => {
                   setTypedText(e.target.value);
+                  setPasteBlockedNotice(false);
                   setFeedback({ status: "idle" });
                 }}
                 placeholder="انسخ الكلمة هنا..."
                 className="w-full rounded-xl border border-rule bg-ivory px-4 py-3 text-right text-2xl font-bold leading-loose text-lapis outline-none transition-colors focus:border-lapis focus:ring-2 focus:ring-lapis/20 disabled:opacity-80 sm:text-3xl"
               />
+              {pasteBlockedNotice && (
+                <p className="mt-1.5 text-xs font-medium text-terracotta-deep">
+                  Ketik hurufnya langsung memakai Keyboard Arab agar latihan menulismu terhitung.
+                </p>
+              )}
               <ArabicKeyboard
                 disabled={isLocked}
+                useNativeKeyboard={useNativeKeyboard}
+                onToggleNativeKeyboard={toggleNativeKeyboard}
                 onChar={(ch) => {
                   setTypedText((prev) => prev + ch);
+                  setPasteBlockedNotice(false);
                   setFeedback({ status: "idle" });
                 }}
                 onBackspace={() => {
@@ -597,7 +644,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
                   <p className="text-xs text-parchment/85">
                     {feedback.rewarded
                       ? `+${feedback.energyGained} Energi ditambahkan ke akunmu.`
-                      : "Soal ini sudah kamu kuasai sebelumnya."}
+                      : "Soal ini sudah kamu kuasai sebelumnya. Butuh tambahan Energi? Kirim latihan tulis di Papan Khat (+15 Energi)."}
                   </p>
                 </div>
               </div>

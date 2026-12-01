@@ -24,7 +24,7 @@ import type { MufrodatItem } from "@/data/chapters";
 import { hasArabicText } from "@/lib/arabic";
 import {
   pushSubmissionToFirebase,
-  subscribeSubmissions,
+  subscribeStudentSubmissions,
   type RemoteKhatSubmission,
 } from "@/lib/realtime";
 import {
@@ -110,6 +110,8 @@ export default function KhatBoard({ words }: Props) {
   const { student } = useStudent();
   const [note, setNote] = useState("");
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [useNativeKeyboard, setUseNativeKeyboard] = useState(false);
+  const noteInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [remoteSubmissions, setRemoteSubmissions] = useState<RemoteKhatSubmission[]>([]);
   const [localVersion, setLocalVersion] = useState(0);
@@ -123,12 +125,24 @@ export default function KhatBoard({ words }: Props) {
   const { playingId, errorId, toggle, stop } = useSingleAudio();
   const word = words[wordIdx];
 
+  const toggleNativeKeyboard = () => {
+    setUseNativeKeyboard((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => noteInputRef.current?.focus(), 40);
+      } else {
+        noteInputRef.current?.blur();
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
-    const unsub = subscribeSubmissions((items) => {
+    const unsub = subscribeStudentSubmissions(student?.studentId, (items) => {
       setRemoteSubmissions(items);
     });
     return unsub;
-  }, []);
+  }, [student?.studentId]);
 
   const myHistory = useMemo<RemoteKhatSubmission[]>(() => {
     const myId = student?.studentId;
@@ -314,7 +328,7 @@ export default function KhatBoard({ words }: Props) {
 
     setSubmitting(true);
     try {
-      const scale = Math.min(1, 720 / canvas.width);
+      const scale = Math.min(1, 480 / canvas.width);
       const off = document.createElement("canvas");
       off.width = Math.max(1, Math.round(canvas.width * scale));
       off.height = Math.max(1, Math.round(canvas.height * scale));
@@ -373,6 +387,8 @@ export default function KhatBoard({ words }: Props) {
   };
 
   const ink = INKS.find((i) => i.id === inkId)!;
+  const isLongWord = Boolean(word && (word.arabic.includes(" ") || word.arabic.length > 11));
+  const noteIsArabic = hasArabicText(note);
 
   // Garis bantu menulis Arab halus di atas perkamen
   const linesBg = !showLines
@@ -430,39 +446,43 @@ export default function KhatBoard({ words }: Props) {
       {/* Baris kartu contoh kata ringkas + saklar Garis bantu */}
       <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
         {mode === "contoh" && word && (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-rule bg-ivory px-2.5 py-1.5 shadow-[var(--shadow-paper)] sm:gap-3 sm:px-3.5">
-            <div className="flex items-center gap-0.5">
+          <div className="flex w-full max-w-full items-center justify-between gap-2 rounded-xl border border-rule bg-ivory px-2.5 py-1.5 shadow-[var(--shadow-paper)] sm:inline-flex sm:w-auto sm:gap-3 sm:px-3.5">
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => changeWord(1)}
                 aria-label="Kata berikutnya"
-                className="grid h-10 w-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-parchment-deep/60 hover:text-lapis"
+                className="grid h-10 w-8 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-parchment-deep/60 hover:text-lapis sm:w-9"
               >
                 <ChevronLeft className="h-4 w-4" strokeWidth={2.1} />
               </button>
-              <span className="min-w-9 text-center text-[0.7rem] font-semibold tabular-nums text-ink-soft">
+              <span className="min-w-8 text-center text-[0.7rem] font-semibold tabular-nums text-ink-soft sm:min-w-9">
                 {wordIdx + 1}/{words.length}
               </span>
               <button
                 type="button"
                 onClick={() => changeWord(-1)}
                 aria-label="Kata sebelumnya"
-                className="grid h-10 w-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-parchment-deep/60 hover:text-lapis"
+                className="grid h-10 w-8 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-parchment-deep/60 hover:text-lapis sm:w-9"
               >
                 <ChevronRight className="h-4 w-4" strokeWidth={2.1} />
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 border-l border-rule/80 pl-2.5 sm:pl-3">
-              <div className="text-right">
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-2 border-l border-rule/80 pl-2 sm:flex-none sm:gap-2.5 sm:pl-3">
+              <div className="min-w-0 text-right">
                 <p
                   lang="ar"
                   dir="rtl"
-                  className="font-calligraphy text-3xl font-bold leading-loose text-lapis sm:text-[2.1rem]"
+                  className={`font-calligraphy font-bold leading-loose text-lapis ${
+                    isLongWord ? "text-2xl sm:text-3xl" : "text-3xl sm:text-[2.1rem]"
+                  }`}
                 >
                   {word.arabic}
                 </p>
-                <p className="-mt-2 text-[0.7rem] font-semibold text-ink-soft">{word.meaning}</p>
+                <p className="-mt-2 truncate text-[0.7rem] font-semibold text-ink-soft">
+                  {word.meaning}
+                </p>
               </div>
 
               <button
@@ -561,13 +581,17 @@ export default function KhatBoard({ words }: Props) {
           {mode === "contoh" && showGhost && word && (
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center px-5 text-center select-none"
             >
               <span
                 lang="ar"
                 dir="rtl"
-                className="font-calligraphy font-bold leading-none text-lapis/14"
-                style={{ fontSize: "clamp(4.25rem, 16vw, 8.5rem)" }}
+                className="max-w-full font-calligraphy font-bold leading-loose text-lapis/14"
+                style={{
+                  fontSize: isLongWord
+                    ? "clamp(2.35rem, 9.5vw, 5.75rem)"
+                    : "clamp(3.6rem, 14vw, 7.75rem)",
+                }}
               >
                 {word.arabic}
               </span>
@@ -602,140 +626,162 @@ export default function KhatBoard({ words }: Props) {
           />
         </div>
 
-        {/* Floating Studio Dock di tepi bawah kanvas */}
-        <div className="relative z-10 -mt-6 flex flex-wrap items-center justify-center gap-2.5 px-2 sm:justify-between sm:px-5">
-          <div className="hidden sm:block sm:w-28" aria-hidden />
+        {/* Floating Studio Dock di tepi bawah kanvas (2 baris rapi di HP, 1 baris di sm+) */}
+        <div className="relative z-10 mt-2.5 flex flex-col items-center gap-2 sm:-mt-6 sm:flex-row sm:flex-wrap sm:justify-between sm:px-5">
+          <div className="hidden lg:block lg:w-28" aria-hidden />
 
           <div
             aria-label="Alat kaligrafi"
-            className="inline-flex flex-wrap items-center justify-center gap-0.5 rounded-2xl border border-rule bg-ivory/98 px-2 py-1.5 shadow-[var(--shadow-paper-lift)] backdrop-blur-sm sm:gap-1"
+            className="flex w-full flex-col items-center gap-1.5 rounded-2xl border border-rule bg-ivory/98 px-2.5 py-2 shadow-[var(--shadow-paper-lift)] backdrop-blur-sm sm:inline-flex sm:w-auto sm:flex-row sm:gap-1 sm:px-2 sm:py-1.5"
           >
-            {/* Ikon Pena */}
-            <button
-              type="button"
-              onClick={() => setErasing(false)}
-              aria-pressed={!erasing}
-              aria-label="Mode pena"
-              title="Pena"
-              className={`grid h-10 w-10 place-items-center rounded-xl border transition-colors ${
-                !erasing
-                  ? "border-brass/70 bg-parchment-deep/75 text-lapis"
-                  : "border-transparent text-ink-soft hover:bg-parchment-deep/50 hover:text-lapis"
-              }`}
-            >
-              <PenTool className="h-4.5 w-4.5" strokeWidth={1.9} />
-            </button>
+            {/* Grup 1: Pena, Warna Tinta, Ukuran Kuas */}
+            <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:justify-center">
+              {/* Ikon Pena */}
+              <button
+                type="button"
+                onClick={() => setErasing(false)}
+                aria-pressed={!erasing}
+                aria-label="Mode pena"
+                title="Pena"
+                className={`grid h-10 w-10 place-items-center rounded-xl border transition-colors ${
+                  !erasing
+                    ? "border-brass/70 bg-parchment-deep/75 text-lapis"
+                    : "border-transparent text-ink-soft hover:bg-parchment-deep/50 hover:text-lapis"
+                }`}
+              >
+                <PenTool className="h-4.5 w-4.5" strokeWidth={1.9} />
+              </button>
 
-            <span aria-hidden className="mx-1 h-6 w-px bg-rule" />
+              <span aria-hidden className="h-6 w-px bg-rule sm:mx-0.5" />
 
-            {/* Pilihan Warna Tinta */}
-            <div role="radiogroup" aria-label="Warna tinta" className="flex items-center gap-0.5">
-              {INKS.map((i) => {
-                const selected = !erasing && inkId === i.id;
-                return (
-                  <button
-                    key={i.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-label={i.label}
-                    title={i.label}
-                    onClick={() => {
-                      setInkId(i.id);
-                      setErasing(false);
-                    }}
-                    className={`grid h-10 w-9 place-items-center rounded-lg border transition-colors ${
-                      selected
-                        ? "border-brass bg-brass/15"
-                        : "border-transparent hover:bg-parchment-deep/50"
-                    }`}
-                  >
-                    <span
-                      className="h-6 w-6 rounded-md border border-black/10 shadow-xs"
-                      style={{ background: i.color }}
-                    />
-                  </button>
-                );
-              })}
+              {/* Pilihan Warna Tinta */}
+              <div role="radiogroup" aria-label="Warna tinta" className="flex items-center gap-0.5">
+                {INKS.map((i) => {
+                  const selected = !erasing && inkId === i.id;
+                  return (
+                    <button
+                      key={i.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={i.label}
+                      title={i.label}
+                      onClick={() => {
+                        setInkId(i.id);
+                        setErasing(false);
+                      }}
+                      className={`grid h-10 w-9 place-items-center rounded-lg border transition-colors ${
+                        selected
+                          ? "border-brass bg-brass/15"
+                          : "border-transparent hover:bg-parchment-deep/50"
+                      }`}
+                    >
+                      <span
+                        className="h-6 w-6 rounded-md border border-black/10 shadow-xs"
+                        style={{ background: i.color }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span aria-hidden className="h-6 w-px bg-rule sm:mx-0.5" />
+
+              {/* Titik Ukuran Kuas */}
+              <div role="radiogroup" aria-label="Ukuran kuas" className="flex items-center">
+                {SIZES.map((s) => {
+                  const selected = sizeId === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={s.label}
+                      title={s.label}
+                      onClick={() => setSizeId(s.id)}
+                      className={`grid h-10 w-8 place-items-center rounded-lg border transition-colors ${
+                        selected
+                          ? "border-lapis/50 bg-lapis/10"
+                          : "border-transparent hover:bg-parchment-deep/50"
+                      }`}
+                    >
+                      <span
+                        className="rounded-full bg-ink"
+                        style={{ width: s.dot, height: s.dot }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <span aria-hidden className="mx-1 h-6 w-px bg-rule" />
+            <span aria-hidden className="hidden h-6 w-px bg-rule sm:mx-0.5 sm:block" />
 
-            {/* Titik Ukuran Kuas */}
-            <div role="radiogroup" aria-label="Ukuran kuas" className="flex items-center">
-              {SIZES.map((s) => {
-                const selected = sizeId === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-label={s.label}
-                    title={s.label}
-                    onClick={() => setSizeId(s.id)}
-                    className={`grid h-10 w-8 place-items-center rounded-lg border transition-colors ${
-                      selected
-                        ? "border-lapis/50 bg-lapis/10"
-                        : "border-transparent hover:bg-parchment-deep/50"
-                    }`}
-                  >
-                    <span
-                      className="rounded-full bg-ink"
-                      style={{ width: s.dot, height: s.dot }}
-                    />
-                  </button>
-                );
-              })}
+            {/* Grup 2: Penghapus, Undo, Hapus Semua (+ tombol Keyboard Arab di baris yang sama pada HP) */}
+            <div className="flex w-full items-center justify-between gap-1 border-t border-rule/70 pt-1.5 sm:w-auto sm:justify-center sm:border-t-0 sm:pt-0">
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setErasing((v) => !v)}
+                  aria-pressed={erasing}
+                  aria-label="Penghapus"
+                  title="Penghapus"
+                  className={`grid h-10 w-10 place-items-center rounded-lg border transition-colors ${
+                    erasing
+                      ? "border-lapis bg-lapis text-parchment"
+                      : "border-transparent text-ink-soft hover:bg-parchment-deep/50 hover:text-lapis"
+                  }`}
+                >
+                  <Eraser className="h-4.5 w-4.5" strokeWidth={1.9} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={undo}
+                  disabled={strokeCount === 0}
+                  aria-label="Urungkan goresan"
+                  title="Undo"
+                  className="grid h-10 w-10 place-items-center rounded-lg text-lapis transition-colors hover:bg-parchment-deep/50 disabled:opacity-35"
+                >
+                  <Undo2 className="h-4.5 w-4.5" strokeWidth={1.9} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  disabled={strokeCount === 0}
+                  aria-label="Hapus semua goresan"
+                  title="Hapus Semua"
+                  className="grid h-10 w-10 place-items-center rounded-lg text-terracotta-deep transition-colors hover:bg-terracotta/10 disabled:opacity-35"
+                >
+                  <Trash2 className="h-4.5 w-4.5" strokeWidth={1.9} />
+                </button>
+              </div>
+
+              {/* Tombol Keyboard Arab menyatu rapi di baris ke-2 khusus HP */}
+              <button
+                type="button"
+                onClick={() => setKeyboardOpen((v) => !v)}
+                aria-pressed={keyboardOpen}
+                className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold shadow-sm transition-colors sm:hidden ${
+                  keyboardOpen
+                    ? "bg-lapis text-parchment"
+                    : "bg-terracotta text-ivory hover:bg-terracotta-deep"
+                }`}
+              >
+                <Keyboard className="h-4 w-4" strokeWidth={1.9} />
+                Keyboard Arab
+              </button>
             </div>
-
-            <span aria-hidden className="mx-1 h-6 w-px bg-rule" />
-
-            {/* Penghapus, Undo, Hapus Semua */}
-            <button
-              type="button"
-              onClick={() => setErasing((v) => !v)}
-              aria-pressed={erasing}
-              aria-label="Penghapus"
-              title="Penghapus"
-              className={`grid h-10 w-10 place-items-center rounded-lg border transition-colors ${
-                erasing
-                  ? "border-lapis bg-lapis text-parchment"
-                  : "border-transparent text-ink-soft hover:bg-parchment-deep/50 hover:text-lapis"
-              }`}
-            >
-              <Eraser className="h-4.5 w-4.5" strokeWidth={1.9} />
-            </button>
-
-            <button
-              type="button"
-              onClick={undo}
-              disabled={strokeCount === 0}
-              aria-label="Urungkan goresan"
-              title="Undo"
-              className="grid h-10 w-10 place-items-center rounded-lg text-lapis transition-colors hover:bg-parchment-deep/50 disabled:opacity-35"
-            >
-              <Undo2 className="h-4.5 w-4.5" strokeWidth={1.9} />
-            </button>
-
-            <button
-              type="button"
-              onClick={clearAll}
-              disabled={strokeCount === 0}
-              aria-label="Hapus semua goresan"
-              title="Hapus Semua"
-              className="grid h-10 w-10 place-items-center rounded-lg text-terracotta-deep transition-colors hover:bg-terracotta/10 disabled:opacity-35"
-            >
-              <Trash2 className="h-4.5 w-4.5" strokeWidth={1.9} />
-            </button>
           </div>
 
-          {/* Tombol Pil Terakota Keyboard Arab */}
+          {/* Tombol Pil Terakota Keyboard Arab (tablet & desktop) */}
           <button
             type="button"
             onClick={() => setKeyboardOpen((v) => !v)}
             aria-pressed={keyboardOpen}
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-xs font-semibold shadow-sm transition-colors ${
+            className={`hidden h-11 items-center gap-1.5 rounded-full px-4 text-xs font-semibold shadow-sm transition-colors sm:inline-flex ${
               keyboardOpen
                 ? "bg-lapis text-parchment"
                 : "bg-terracotta text-ivory hover:bg-terracotta-deep"
@@ -747,25 +793,31 @@ export default function KhatBoard({ words }: Props) {
         </div>
       </div>
 
-      {/* Baris Bawah: Catatan Pendamping + Tombol Kirim ke Guru Sejajar Rapi */}
+      {/* Baris Bawah: Catatan Pendamping (arah otomatis ID/Arab) + Tombol Kirim ke Guru */}
       <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <div className="flex min-h-12 flex-1 items-center gap-3 rounded-full border-[1.5px] border-lapis/80 bg-ivory px-4 py-1 focus-within:ring-2 focus-within:ring-lapis/20">
           <label
             htmlFor="khat-note"
             className="hidden shrink-0 text-xs font-medium text-ink-soft sm:inline"
           >
-            Komentar / Kalimat pendamping
+            Catatan untuk guru
           </label>
           <input
+            ref={noteInputRef}
             id="khat-note"
             type="text"
-            dir="rtl"
-            lang="ar"
+            inputMode={keyboardOpen && !useNativeKeyboard ? "none" : "text"}
+            dir={noteIsArabic ? "rtl" : "ltr"}
+            lang={noteIsArabic ? "ar" : "id"}
             value={note}
             maxLength={120}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="اكتب ملاحظتك هنا..."
-            className="min-w-0 flex-1 bg-transparent text-right text-2xl leading-loose text-lapis outline-none"
+            placeholder="Tulis catatan untuk guru (ID / عربي)..."
+            className={`min-w-0 flex-1 bg-transparent text-lapis outline-none ${
+              noteIsArabic
+                ? "text-right text-2xl leading-loose"
+                : "text-left text-sm leading-relaxed"
+            }`}
           />
         </div>
 
@@ -784,6 +836,8 @@ export default function KhatBoard({ words }: Props) {
 
       {keyboardOpen && (
         <ArabicKeyboard
+          useNativeKeyboard={useNativeKeyboard}
+          onToggleNativeKeyboard={toggleNativeKeyboard}
           onChar={(ch) => setNote((p) => (p + ch).slice(0, 120))}
           onBackspace={() => setNote((p) => p.slice(0, -1))}
           onClear={() => setNote("")}

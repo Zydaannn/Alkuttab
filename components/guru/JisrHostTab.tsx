@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Copy,
   Crown,
@@ -11,6 +12,7 @@ import {
   RotateCcw,
   Swords,
   Users,
+  X,
 } from "lucide-react";
 import {
   createGameRoom,
@@ -31,6 +33,7 @@ export default function JisrHostTab() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<null | "reset" | "new-room">(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -269,7 +272,7 @@ export default function JisrHostTab() {
 
             <button
               type="button"
-              onClick={handleResetRound}
+              onClick={() => setConfirmAction("reset")}
               disabled={busy}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-parchment/30 bg-lapis-deep/70 px-4 text-xs font-semibold text-parchment transition-colors hover:border-brass"
             >
@@ -279,7 +282,7 @@ export default function JisrHostTab() {
 
             <button
               type="button"
-              onClick={handleCreateRoom}
+              onClick={() => setConfirmAction("new-room")}
               disabled={busy}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-parchment/30 bg-lapis-deep/70 px-4 text-xs font-semibold text-parchment transition-colors hover:border-brass"
             >
@@ -388,6 +391,77 @@ export default function JisrHostTab() {
           })}
         </div>
       </div>
+
+      {/* Modal Konfirmasi sebelum Reset Ronde / Buat Ruang Baru */}
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="jisr-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-lapis-deep/60 px-4 backdrop-blur-xs"
+          onClick={() => !busy && setConfirmAction(null)}
+        >
+          <div
+            className="paper relative w-full max-w-md p-6 shadow-[var(--shadow-paper-lift)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmAction(null)}
+              aria-label="Tutup konfirmasi"
+              className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-ink-soft hover:bg-parchment-deep"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-start gap-3 pr-8">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-terracotta/15 text-terracotta-deep">
+                <AlertTriangle className="h-5 w-5" strokeWidth={2} />
+              </span>
+              <div>
+                <h3 id="jisr-confirm-title" className="text-lg font-bold text-lapis">
+                  {confirmAction === "reset"
+                    ? "Reset Ronde Sekarang?"
+                    : "Buat Ruang Permainan Baru?"}
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
+                  {confirmAction === "reset"
+                    ? "Skor seluruh 4 tim dan poin tiap siswa pada ronde ini akan kembali menjadi 0, lalu permainan dimulai ulang ke ronde berikutnya."
+                    : `Kode ruang baru akan menggantikan ruang ${room.code}. Seluruh siswa di kelas harus memasukkan kode baru untuk bergabung kembali.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmAction(null)}
+                className="btn-paper"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  if (action === "reset") {
+                    await handleResetRound();
+                  } else {
+                    await handleCreateRoom();
+                  }
+                }}
+                className="btn-terracotta !min-h-11 !px-5 text-sm"
+              >
+                {confirmAction === "reset" ? "Ya, Reset Ronde" : "Ya, Buat Ruang Baru"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

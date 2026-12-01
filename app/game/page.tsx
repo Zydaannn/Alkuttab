@@ -29,7 +29,12 @@ import {
   type GameRoom,
   type TeamId,
 } from "@/lib/realtime";
-import { GAME_ROUND_ENERGY_COST, markGuideSeen, spendEnergy } from "@/lib/student";
+import {
+  GAME_ROUND_ENERGY_COST,
+  markGuideSeen,
+  refundEnergy,
+  spendEnergy,
+} from "@/lib/student";
 import { useStudent } from "@/lib/useStudent";
 
 type GameMode = "solo" | "class";
@@ -303,6 +308,84 @@ function BridgeArchitectureScene({
         <line x1="802" y1="126" x2="828" y2="126" stroke="#B68F56" strokeWidth="1.2" />
         <line x1="802" y1="176" x2="828" y2="176" stroke="#B68F56" strokeWidth="1.2" />
       </g>
+
+      {/* Progres Visual 3 Bentang Jembatan (menyala emas-lapis dari kanan ke kiri mengikuti arah Arab) */}
+      {/* Bentang 1: Lengkungan Kanan */}
+      <g opacity={built >= 1 ? 1 : 0.28}>
+        <path
+          d="M692 224 C694 172 718 150 738 144 C758 150 784 172 786 224"
+          fill="none"
+          stroke={built >= 1 ? "#C9963B" : "#9A7642"}
+          strokeWidth={built >= 1 ? "4" : "2"}
+        />
+        <circle
+          cx="738"
+          cy="128"
+          r="11"
+          fill={built >= 1 ? "#1B355C" : "#EFE3CC"}
+          stroke="#C9963B"
+          strokeWidth="2.2"
+        />
+        <path
+          d="M738 121 L740.5 125.5 L745 128 L740.5 130.5 L738 135 L735.5 130.5 L731 128 L735.5 125.5 Z"
+          fill={built >= 1 ? "#F2CF7E" : "#B68F56"}
+        />
+      </g>
+
+      {/* Bentang 2: Lengkungan Utama Tengah */}
+      <g opacity={built >= 2 ? 1 : 0.28}>
+        <path
+          d="M230 224 C264 134 636 134 670 224"
+          fill="none"
+          stroke={built >= 2 ? "#C9963B" : "#9A7642"}
+          strokeWidth={built >= 2 ? "4.5" : "2.4"}
+        />
+        <circle
+          cx="450"
+          cy="118"
+          r="13"
+          fill={built >= 2 ? "#1B355C" : "#EFE3CC"}
+          stroke="#C9963B"
+          strokeWidth="2.4"
+        />
+        <path
+          d="M450 110 L453 115 L458 118 L453 121 L450 126 L447 121 L442 118 L447 115 Z"
+          fill={built >= 2 ? "#F2CF7E" : "#B68F56"}
+        />
+      </g>
+
+      {/* Bentang 3: Lengkungan Kiri + Lis Emas Penuh */}
+      <g opacity={built >= 3 ? 1 : 0.28}>
+        <path
+          d="M114 224 C116 172 142 150 162 144 C182 150 206 172 208 224"
+          fill="none"
+          stroke={built >= 3 ? "#C9963B" : "#9A7642"}
+          strokeWidth={built >= 3 ? "4" : "2"}
+        />
+        <circle
+          cx="162"
+          cy="128"
+          r="11"
+          fill={built >= 3 ? "#1B355C" : "#EFE3CC"}
+          stroke="#C9963B"
+          strokeWidth="2.2"
+        />
+        <path
+          d="M162 121 L164.5 125.5 L169 128 L164.5 130.5 L162 135 L159.5 130.5 L155 128 L159.5 125.5 Z"
+          fill={built >= 3 ? "#F2CF7E" : "#B68F56"}
+        />
+      </g>
+
+      {/* Garis cahaya emas di parapet saat seluruh bentang selesai */}
+      {built >= total && total > 0 && (
+        <path
+          d="M84 106 Q450 43 816 106"
+          fill="none"
+          stroke="#C9963B"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+      )}
     </svg>
   );
 }
@@ -318,8 +401,11 @@ export default function GamePage() {
   const [room, setRoom] = useState<GameRoom | null>(null);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [refundNotice, setRefundNotice] = useState<string | null>(null);
   const lastRoundRef = useRef<number | null>(null);
   const scoredSpanRef = useRef<string | null>(null);
+  const classTurnPaidRef = useRef(false);
+  const classTurnSolvedRef = useRef(0);
 
   const [phase, setPhase] = useState<"intro" | "playing" | "done">("intro");
   const [spans, setSpans] = useState<Sentence[]>([]);
@@ -349,7 +435,25 @@ export default function GamePage() {
     const unsub = subscribeGameRoom(joinedCode, (nextRoom, connected) => {
       if (!connected) return;
       setRoom(nextRoom);
-      if (nextRoom && lastRoundRef.current !== null && nextRoom.round !== lastRoundRef.current) {
+
+      const roundChanged =
+        Boolean(nextRoom) &&
+        lastRoundRef.current !== null &&
+        nextRoom!.round !== lastRoundRef.current;
+      const roomStopped = !nextRoom || nextRoom.status !== "playing";
+
+      if ((roundChanged || roomStopped) && classTurnPaidRef.current) {
+        if (classTurnSolvedRef.current === 0) {
+          refundEnergy(GAME_ROUND_ENERGY_COST);
+          setRefundNotice(
+            `Ronde dihentikan guru sebelum bentang selesai — +${GAME_ROUND_ENERGY_COST} Energi dikembalikan.`
+          );
+        }
+        classTurnPaidRef.current = false;
+        classTurnSolvedRef.current = 0;
+      }
+
+      if (roundChanged) {
         setPhase("intro");
         setStatus("idle");
         scoredSpanRef.current = null;
@@ -433,6 +537,14 @@ export default function GamePage() {
   const startRound = () => {
     const { ok } = spendEnergy(GAME_ROUND_ENERGY_COST);
     if (!ok) return;
+    setRefundNotice(null);
+    if (isClassReadyToPlay) {
+      classTurnPaidRef.current = true;
+      classTurnSolvedRef.current = 0;
+    } else {
+      classTurnPaidRef.current = false;
+      classTurnSolvedRef.current = 0;
+    }
     const list = shuffle(POOL).slice(0, SPANS_PER_ROUND);
     setSpans(list);
     setSpanIdx(0);
@@ -457,6 +569,7 @@ export default function GamePage() {
       const spanKey = `${room.code}:${room.round}:${spanIdx}:${sentence.words.join(" ")}`;
       if (scoredSpanRef.current !== spanKey) {
         scoredSpanRef.current = spanKey;
+        classTurnSolvedRef.current += 1;
         void incrementRoomTeamScore(room.code, myTeamId, student.studentId);
       }
     }
@@ -491,6 +604,8 @@ export default function GamePage() {
       setSpanIdx(spanIdx + 1);
       loadSpan(spans, spanIdx + 1);
     } else {
+      classTurnPaidRef.current = false;
+      classTurnSolvedRef.current = 0;
       setPhase("done");
     }
   };
@@ -658,15 +773,22 @@ export default function GamePage() {
 
           {/* Overlay Slot Batu Kunci Emas di atas lengkungan jembatan */}
           {showGameplay && phase === "playing" && sentence && (
-            <div className="pointer-events-none inset-x-0 top-2 flex flex-col items-center justify-start px-3 pb-3 sm:absolute sm:top-[12%] sm:pb-0">
+            <div
+              className={`pointer-events-none inset-x-0 flex flex-col items-center justify-start px-3 pb-3 sm:absolute sm:pb-0 ${
+                slots.length >= 5 ? "pt-2 sm:top-[6%] sm:pt-0" : "pt-2 sm:top-[12%] sm:pt-0"
+              }`}
+            >
               <div
                 dir="rtl"
                 aria-label="Slot batu kunci jembatan"
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3"
+                className={`pointer-events-auto flex flex-wrap items-center justify-center ${
+                  slots.length >= 5 ? "gap-1.5 sm:gap-2" : "gap-2 sm:gap-3"
+                }`}
               >
                 {slots.map((id, i) => {
                   const card = id === null ? null : cards.find((c) => c.id === id)!;
                   const archStyle = getKeystoneArchStyle(i, slots.length);
+                  const compactSlot = slots.length >= 5;
 
                   let tileCls =
                     "border-2 border-brass bg-gradient-to-b from-[#EDE0C4] to-[#D7BA8B] shadow-[inset_0_2px_6px_rgb(143_106_31/0.35),0_4px_10px_rgb(27_53_92/0.2)]";
@@ -695,13 +817,19 @@ export default function GamePage() {
                           ? `Slot ${i + 1}: ${card.text}, ketuk untuk mengembalikan`
                           : `Slot ${i + 1} kosong`
                       }
-                      className={`flex min-h-14 min-w-[5.25rem] items-center justify-center rounded-xl px-3.5 py-1.5 transition-all sm:min-h-[4rem] sm:min-w-[6.75rem] sm:px-4 ${archStyle ? "sm:[transform:var(--arch-transform)]" : ""} ${tileCls}`}
+                      className={`flex items-center justify-center rounded-xl py-1 transition-all ${
+                        compactSlot
+                          ? "min-h-12 min-w-[4.5rem] px-2.5 sm:min-h-14 sm:min-w-[5.5rem] sm:px-3"
+                          : "min-h-14 min-w-[5.25rem] px-3.5 sm:min-h-[4rem] sm:min-w-[6.75rem] sm:px-4"
+                      } ${archStyle ? "sm:[transform:var(--arch-transform)]" : ""} ${tileCls}`}
                     >
                       {card ? (
                         <span
                           lang="ar"
                           dir="rtl"
-                          className="text-2xl font-bold leading-loose sm:text-[1.7rem]"
+                          className={`font-bold leading-loose ${
+                            compactSlot ? "text-2xl" : "text-2xl sm:text-[1.7rem]"
+                          }`}
                         >
                           {card.text}
                         </span>
@@ -715,6 +843,16 @@ export default function GamePage() {
             </div>
           )}
         </div>
+
+        {refundNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 mt-4 rounded-xl border border-brass bg-brass/15 px-4 py-2.5 text-center text-xs font-semibold text-lapis-deep sm:mx-8"
+          >
+            {refundNotice}
+          </div>
+        )}
 
         {/* Bagian Bawah Sungai */}
         {inClassLobby && (!room || !myTeamMeta) && (

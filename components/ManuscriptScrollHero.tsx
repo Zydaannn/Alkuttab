@@ -62,27 +62,51 @@ export default function ManuscriptScrollHero({
     ctx.drawImage(im, (cw - w) / 2, (ch - h) / 2, w, h);
   };
 
-  // Preload urutan frame .webp
+  // Preload urutan frame .webp secara bertahap (frame 1 dahulu, lalu batch 4) agar ramah Wi-Fi kelas
   useEffect(() => {
     if (!useSequence) return;
     let alive = true;
-    const imgs: HTMLImageElement[] = [];
-
-    for (let i = 1; i <= sequenceCount; i++) {
-      const im = new Image();
-      im.decoding = "async";
-      if (i === 1) {
-        im.onload = () => {
-          if (alive) drawFrame(progressRef.current, true);
-        };
-      }
-      im.src = frameSrc(i);
-      imgs.push(im);
-    }
-
+    const imgs: HTMLImageElement[] = Array.from({ length: sequenceCount }, () => new Image());
     framesRef.current = imgs;
     lastFrameRef.current = -1;
-    drawFrame(progressRef.current, true);
+
+    const BATCH_SIZE = 4;
+    let nextIndex = 1; // 0-based; index 0 = frame-001.webp
+
+    const loadBatch = () => {
+      if (!alive || nextIndex >= sequenceCount) return;
+      const end = Math.min(sequenceCount, nextIndex + BATCH_SIZE);
+      let remaining = end - nextIndex;
+
+      const onOneDone = () => {
+        remaining -= 1;
+        if (remaining === 0 && alive) {
+          drawFrame(progressRef.current, false);
+          window.setTimeout(loadBatch, 24);
+        }
+      };
+
+      for (let i = nextIndex; i < end; i++) {
+        const im = imgs[i];
+        im.decoding = "async";
+        im.onload = onOneDone;
+        im.onerror = onOneDone;
+        im.src = frameSrc(i + 1);
+      }
+      nextIndex = end;
+    };
+
+    const first = imgs[0];
+    first.decoding = "async";
+    first.onload = () => {
+      if (!alive) return;
+      drawFrame(progressRef.current, true);
+      loadBatch();
+    };
+    first.onerror = () => {
+      if (alive) loadBatch();
+    };
+    first.src = frameSrc(1);
 
     return () => {
       alive = false;

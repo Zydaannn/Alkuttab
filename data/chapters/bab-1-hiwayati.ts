@@ -8,7 +8,7 @@ export const bab1Hiwayati: ChapterData = {
   titleArabic: "الهِوَايَةُ",
   meaning: "Hobiku",
   description:
-    "Mengenal kosakata hobi, pola Jumlah Ismiyah & Fi'liyah sederhana, latihan tulis Papan Khat, dan kuis 5 indikator Maharah Kitabah.",
+    "Mengenal kosakata hobi lengkap dengan audio pelafalan serta pola kalimat Jumlah Ismiyah & Fi'liyah sederhana.",
   status: "active",
   accentColor: "#1B355C",
   mufrodat: [

@@ -62,8 +62,11 @@ export function getStudentProfile(): StudentProfile | null {
   }
 }
 
-export function saveStudentProfile(name: string): StudentProfile {
-  const existing = getStudentProfile();
+export function saveStudentProfile(
+  name: string,
+  options?: { asNewStudent?: boolean }
+): StudentProfile {
+  const existing = options?.asNewStudent ? null : getStudentProfile();
   const profile: StudentProfile = {
     studentId: existing?.studentId ?? generateStudentId(),
     name: name.trim(),
@@ -73,6 +76,9 @@ export function saveStudentProfile(name: string): StudentProfile {
   };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(profile));
+    if (options?.asNewStudent) {
+      window.sessionStorage.removeItem("alkuttab_student_room_code");
+    }
     notifyStudentUpdated();
     void syncStudentToFirebase(profile);
   }
@@ -166,6 +172,28 @@ export function spendEnergy(amount: number): {
     void syncStudentToFirebase(updated);
   }
   return { ok: true, profile: updated };
+}
+
+/** Mengembalikan Energi bila ronde Duel Kelas diakhiri/direset guru sebelum siswa menyelesaikan bentang. */
+export function refundEnergy(amount: number): StudentProfile | null {
+  if (amount <= 0) return getStudentProfile();
+  const existing = getStudentProfile();
+  if (!existing) return null;
+
+  const updated: StudentProfile = { ...existing, energy: existing.energy + amount };
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
+    notifyStudentUpdated();
+    void syncStudentToFirebase(updated);
+  }
+  return updated;
+}
+
+/** Menghapus seluruh kiriman Papan Khat lokal di perangkat (dipakai saat guru membersihkan data uji coba). */
+export function clearLocalCanvasSubmissions(): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(CANVAS_SUBMISSIONS_KEY);
+  }
 }
 
 /**

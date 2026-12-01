@@ -69,6 +69,7 @@ function SubmissionCard({
       onLocalGraded?.();
       const synced = await gradeSubmissionInFirebase(
         item.id,
+        item.studentId,
         composedGrade,
         feedback
       );

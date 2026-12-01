@@ -1,24 +1,24 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { BookOpen, PenLine, X, Zap } from "lucide-react";
+import { BookOpen, Gamepad2, PenLine, X } from "lucide-react";
 import { useAssetsStatus } from "@/lib/useAssetsStatus";
 
 const STEPS = [
   {
     icon: BookOpen,
-    title: "Pilih bab",
-    text: "Buka bab yang aktif, lalu pelajari kosakata dan pola kalimatnya.",
+    title: "Pelajari Materi di Beranda",
+    text: "Buka bab yang aktif untuk membaca Mufrodat (dengan audio) dan Pola Kalimat, atau cari kosakata cepat di Bank Mufrodat.",
   },
   {
     icon: PenLine,
-    title: "Latih tulisanmu",
-    text: "Tebalkan huruf di Papan Khat, lalu jawab kuis menulis.",
+    title: "Latihan Kuis & Isi Energi di Papan Khat",
+    text: "Buka menu Latihan untuk mengerjakan Kuis (hadiah Energi 1× per soal) dan berlatih menulis di Papan Khat. Untuk mengisi ulang +15 Energi kapan saja, kirim tulisanmu lewat tombol Kirim ke Guru.",
   },
   {
-    icon: Zap,
-    title: "Panen Energi",
-    text: "Setiap jawaban benar memberi Energi untuk bermain bersama timmu.",
+    icon: Gamepad2,
+    title: "Bermain di Menu Game",
+    text: "Gunakan Energimu untuk menyusun kalimat di Jisr Al-Kalam — bisa berlatih sendiri (Mode Solo) atau bertanding 4 tim bersama kelas (Mode Duel Kelas).",
   },
 ];
 
