@@ -7,35 +7,38 @@ import ChapterCard from "@/components/ChapterCard";
 import EnergyBadge from "@/components/EnergyBadge";
 import GuideModal from "@/components/GuideModal";
 import { CHAPTERS } from "@/data/chapters";
-import { getStudentProfile, hasSeenGuide, markGuideSeen, type StudentProfile } from "@/lib/student";
+import { hasSeenGuide, markGuideSeen } from "@/lib/student";
+import { useStudent } from "@/lib/useStudent";
 
 export default function BelajarPage() {
   const router = useRouter();
-  const [student, setStudent] = useState<StudentProfile | null>(null);
+  const { student, loaded } = useStudent();
   const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
-    const s = getStudentProfile();
-    if (!s) {
+    if (!loaded) return;
+    if (!student) {
       router.replace("/");
       return;
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStudent(s);
-    if (!hasSeenGuide()) setGuideOpen(true);
-  }, [router]);
+    if (!hasSeenGuide()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setGuideOpen(true);
+    }
+  }, [loaded, student, router]);
 
   const closeGuide = () => {
     markGuideSeen();
     setGuideOpen(false);
   };
 
-  if (!student) {
+  if (!loaded || !student) {
     return <div className="min-h-svh" aria-busy="true" />;
   }
 
   return (
     <AppShell
+      activeSection="beranda"
       onOpenGuide={() => setGuideOpen(true)}
       topRight={<EnergyBadge value={student.energy} />}
     >
@@ -61,8 +64,8 @@ export default function BelajarPage() {
       </ul>
 
       <p className="mt-10 max-w-[60ch] text-sm leading-relaxed text-ink-soft">
-        Papan Khat, Kuis, dan Jisr Al-Kalam akan terbuka bersama materi bab. Energi yang kamu
-        kumpulkan dari kuis dipakai untuk bermain.
+        Pelajari mufrodat dan pola kalimat di bab aktif, lalu kumpulkan Energi lewat kuis untuk
+        bekal bermain Jisr Al-Kalam bersama timmu.
       </p>
 
       <GuideModal open={guideOpen} onClose={closeGuide} />

@@ -3,11 +3,19 @@ export interface StudentProfile {
   name: string;
   energy: number;
   createdAt: string;
+  completedQuizKeys?: string[];
 }
 
 const STUDENT_STORAGE_KEY = "alkuttab_student_profile";
 const GUIDE_SEEN_KEY = "alkuttab_guide_seen";
 const TEACHER_AUTH_KEY = "alkuttab_teacher_auth";
+export const STUDENT_UPDATED_EVENT = "alkuttab:student-updated";
+
+function notifyStudentUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(STUDENT_UPDATED_EVENT));
+  }
+}
 
 export function generateStudentId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -23,7 +31,13 @@ export function getStudentProfile(): StudentProfile | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StudentProfile;
     if (!parsed?.studentId || !parsed?.name) return null;
-    return parsed;
+    return {
+      ...parsed,
+      energy: typeof parsed.energy === "number" ? parsed.energy : 50,
+      completedQuizKeys: Array.isArray(parsed.completedQuizKeys)
+        ? parsed.completedQuizKeys
+        : [],
+    };
   } catch {
     return null;
   }
@@ -36,16 +50,50 @@ export function saveStudentProfile(name: string): StudentProfile {
     name: name.trim(),
     energy: existing?.energy ?? 50,
     createdAt: existing?.createdAt ?? new Date().toISOString(),
+    completedQuizKeys: existing?.completedQuizKeys ?? [],
   };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(profile));
+    notifyStudentUpdated();
   }
   return profile;
+}
+
+/**
+ * Menambahkan Energi siswa dari kuis ke localStorage.
+ * Jika `quizKey` diberikan dan sudah pernah diselesaikan, tidak menambah ulang
+ * agar Energi tetap adil, namun tetap mengembalikan profil terbaru.
+ */
+export function rewardQuizEnergy(
+  amount: number,
+  quizKey: string
+): { profile: StudentProfile | null; rewarded: boolean } {
+  const existing = getStudentProfile();
+  if (!existing) return { profile: null, rewarded: false };
+
+  const completed = existing.completedQuizKeys ?? [];
+  if (completed.includes(quizKey)) {
+    return { profile: existing, rewarded: false };
+  }
+
+  const updated: StudentProfile = {
+    ...existing,
+    energy: existing.energy + amount,
+    completedQuizKeys: [...completed, quizKey],
+  };
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
+    notifyStudentUpdated();
+  }
+
+  return { profile: updated, rewarded: true };
 }
 
 export function clearStudentProfile(): void {
   if (typeof window !== "undefined") {
     window.localStorage.removeItem(STUDENT_STORAGE_KEY);
+    notifyStudentUpdated();
   }
 }
 

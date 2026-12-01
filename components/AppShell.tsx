@@ -12,19 +12,29 @@ import {
   PenLine,
   type LucideIcon,
 } from "lucide-react";
+import { CHAPTERS } from "@/data/chapters";
 import AlkuttabLogo from "./AlkuttabLogo";
 
 export interface NavItem {
+  id?: "beranda" | "latihan" | "game" | "guru";
   label: string;
   href?: string;
   icon: LucideIcon;
   soon?: boolean;
 }
 
+const ACTIVE_CHAPTER_SLUG =
+  CHAPTERS.find((c) => c.status === "active")?.slug ?? CHAPTERS[0]?.slug ?? "hiwayati";
+
 const DEFAULT_NAV: NavItem[] = [
-  { label: "Beranda", href: "/belajar", icon: Home },
-  { label: "Latihan", icon: PenLine, soon: true },
-  { label: "Game", icon: Gamepad2, soon: true },
+  { id: "beranda", label: "Beranda", href: "/belajar", icon: Home },
+  {
+    id: "latihan",
+    label: "Latihan",
+    href: `/bab/${ACTIVE_CHAPTER_SLUG}?tab=kuis`,
+    icon: PenLine,
+  },
+  { id: "game", label: "Game", icon: Gamepad2, soon: true },
 ];
 
 interface Props {
@@ -33,6 +43,7 @@ interface Props {
   topRight?: ReactNode;
   nav?: NavItem[];
   logoHref?: string;
+  activeSection?: "beranda" | "latihan" | "game" | "guru";
 }
 
 export default function AppShell({
@@ -41,16 +52,21 @@ export default function AppShell({
   topRight,
   nav = DEFAULT_NAV,
   logoHref = "/belajar",
+  activeSection,
 }: Props) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const isActive = (item: NavItem) => {
+    if (activeSection && item.id) {
+      return item.id === activeSection;
+    }
     if (!item.href) return false;
-    if (item.href === "/belajar") {
+    const baseHref = item.href.split("?")[0];
+    if (baseHref === "/belajar") {
       return pathname === "/belajar" || pathname.startsWith("/bab/");
     }
-    return pathname === item.href || pathname.startsWith(`${item.href}/`);
+    return pathname === baseHref || pathname.startsWith(`${baseHref}/`);
   };
 
   const renderDesktopItem = (item: NavItem) => {
