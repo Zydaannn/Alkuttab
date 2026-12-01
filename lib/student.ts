@@ -1,3 +1,5 @@
+import { syncStudentToFirebase } from "./realtime";
+
 export interface StudentProfile {
   studentId: string;
   name: string;
@@ -8,11 +10,15 @@ export interface StudentProfile {
 
 export interface CanvasSubmission {
   id: string;
+  studentId?: string;
   studentName: string;
+  wordTarget?: string;
   imageDataUrl: string;
   note: string;
   createdAt: string;
   grade?: string;
+  feedback?: string;
+  gradedAt?: string;
 }
 
 const STUDENT_STORAGE_KEY = "alkuttab_student_profile";
@@ -68,6 +74,7 @@ export function saveStudentProfile(name: string): StudentProfile {
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(profile));
     notifyStudentUpdated();
+    void syncStudentToFirebase(profile);
   }
   return profile;
 }
@@ -85,6 +92,7 @@ export function rewardQuizEnergy(
 
   const completed = existing.completedQuizKeys ?? [];
   if (completed.includes(quizKey)) {
+    void syncStudentToFirebase(existing);
     return { profile: existing, rewarded: false };
   }
 
@@ -97,6 +105,7 @@ export function rewardQuizEnergy(
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
     notifyStudentUpdated();
+    void syncStudentToFirebase(updated);
   }
 
   return { profile: updated, rewarded: true };
@@ -120,6 +129,7 @@ export function rewardCanvasPractice(
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
     notifyStudentUpdated();
+    void syncStudentToFirebase(updated);
   }
 
   return updated;
@@ -153,6 +163,7 @@ export function spendEnergy(amount: number): {
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
     notifyStudentUpdated();
+    void syncStudentToFirebase(updated);
   }
   return { ok: true, profile: updated };
 }
@@ -165,6 +176,8 @@ export function saveCanvasSubmission(input: {
   imageDataUrl: string;
   note: string;
   studentName?: string;
+  wordTarget?: string;
+  skipReward?: boolean;
 }): { submission: CanvasSubmission; profile: StudentProfile | null; stored: boolean } {
   const currentProfile = getStudentProfile();
   const id =
@@ -174,10 +187,14 @@ export function saveCanvasSubmission(input: {
 
   const submission: CanvasSubmission = {
     id,
+    studentId: currentProfile?.studentId ?? "local",
     studentName: (input.studentName ?? currentProfile?.name ?? "Siswa").trim(),
+    wordTarget: input.wordTarget?.trim() || "Tulis Bebas",
     imageDataUrl: input.imageDataUrl,
     note: input.note.trim(),
     createdAt: new Date().toISOString(),
+    grade: "",
+    feedback: "",
   };
 
   let stored = false;
@@ -203,18 +220,28 @@ export function saveCanvasSubmission(input: {
     }
   }
 
-  const profile = stored ? rewardCanvasPractice() : getStudentProfile();
+  const profile =
+    stored && !input.skipReward ? rewardCanvasPractice() : getStudentProfile();
   return { submission, profile, stored };
 }
 
 /** Memberikan catatan/nilai guru pada kiriman tulisan Papan Khat di localStorage. */
 export function gradeCanvasSubmission(
   submissionId: string,
-  grade: string
+  grade: string,
+  feedback = ""
 ): CanvasSubmission[] {
   const list = getCanvasSubmissions();
+  const gradedAt = new Date().toISOString();
   const next = list.map((item) =>
-    item.id === submissionId ? { ...item, grade: grade.trim() } : item
+    item.id === submissionId
+      ? {
+          ...item,
+          grade: grade.trim(),
+          feedback: feedback.trim(),
+          gradedAt,
+        }
+      : item
   );
   if (typeof window !== "undefined") {
     window.localStorage.setItem(CANVAS_SUBMISSIONS_KEY, JSON.stringify(next));

@@ -1,16 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, PenLine, RotateCcw, Zap } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Crown,
+  LogOut,
+  PenLine,
+  RotateCcw,
+  Swords,
+  User,
+  Users,
+  Zap,
+} from "lucide-react";
 import AppShell from "@/components/AppShell";
 import EnergyBadge from "@/components/EnergyBadge";
 import GuideModal from "@/components/GuideModal";
 import { CHAPTERS } from "@/data/chapters";
 import { normalizeArabic } from "@/lib/arabic";
+import {
+  incrementRoomTeamScore,
+  joinGameRoom,
+  subscribeGameRoom,
+  TEAM_MAP,
+  TEAMS,
+  type GameRoom,
+  type TeamId,
+} from "@/lib/realtime";
 import { GAME_ROUND_ENERGY_COST, markGuideSeen, spendEnergy } from "@/lib/student";
 import { useStudent } from "@/lib/useStudent";
+
+type GameMode = "solo" | "class";
+const STUDENT_ROOM_STORAGE_KEY = "alkuttab_student_room_code";
 
 interface Sentence {
   words: string[];
@@ -289,6 +312,15 @@ export default function GamePage() {
   const { student, loaded } = useStudent();
   const [guideOpen, setGuideOpen] = useState(false);
 
+  const [gameMode, setGameMode] = useState<GameMode>("solo");
+  const [roomInput, setRoomInput] = useState("");
+  const [joinedCode, setJoinedCode] = useState("");
+  const [room, setRoom] = useState<GameRoom | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const lastRoundRef = useRef<number | null>(null);
+  const scoredSpanRef = useRef<string | null>(null);
+
   const [phase, setPhase] = useState<"intro" | "playing" | "done">("intro");
   const [spans, setSpans] = useState<Sentence[]>([]);
   const [spanIdx, setSpanIdx] = useState(0);
@@ -300,12 +332,97 @@ export default function GamePage() {
     if (loaded && !student) router.replace("/");
   }, [loaded, student, router]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedCode = window.sessionStorage.getItem(STUDENT_ROOM_STORAGE_KEY);
+    if (savedCode) {
+      setJoinedCode(savedCode);
+      setGameMode("class");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!joinedCode) {
+      setRoom(null);
+      return;
+    }
+    const unsub = subscribeGameRoom(joinedCode, (nextRoom, connected) => {
+      if (!connected) return;
+      setRoom(nextRoom);
+      if (nextRoom && lastRoundRef.current !== null && nextRoom.round !== lastRoundRef.current) {
+        setPhase("intro");
+        setStatus("idle");
+        scoredSpanRef.current = null;
+      }
+      if (nextRoom) {
+        lastRoundRef.current = nextRoom.round;
+      }
+    });
+    return unsub;
+  }, [joinedCode]);
+
   if (!loaded || !student) {
     return <div className="min-h-svh" aria-busy="true" />;
   }
 
   const energy = student.energy;
   const canPlay = energy >= GAME_ROUND_ENERGY_COST;
+  const myPlayer = room?.players?.[student.studentId];
+  const myTeamId: TeamId | null = myPlayer?.team ?? null;
+  const myTeamMeta = myTeamId ? TEAM_MAP[myTeamId] : null;
+  const inClassLobby = gameMode === "class";
+  const isClassReadyToPlay =
+    inClassLobby && Boolean(room && myTeamId && room.status === "playing");
+
+  const handleJoinRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (joining) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      const res = await joinGameRoom(roomInput, {
+        studentId: student.studentId,
+        name: student.name,
+      });
+      if (!res.ok) {
+        setJoinError(res.error);
+        return;
+      }
+      setJoinedCode(res.room.code);
+      setRoom(res.room);
+      lastRoundRef.current = res.room.round;
+      setPhase("intro");
+      setStatus("idle");
+      scoredSpanRef.current = null;
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(STUDENT_ROOM_STORAGE_KEY, res.room.code);
+      }
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleLeaveRoom = () => {
+    setJoinedCode("");
+    setRoom(null);
+    setRoomInput("");
+    setJoinError(null);
+    lastRoundRef.current = null;
+    scoredSpanRef.current = null;
+    setPhase("intro");
+    setStatus("idle");
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(STUDENT_ROOM_STORAGE_KEY);
+    }
+  };
+
+  const switchGameMode = (next: GameMode) => {
+    if (next === gameMode) return;
+    setGameMode(next);
+    setPhase("intro");
+    setStatus("idle");
+    scoredSpanRef.current = null;
+  };
 
   const loadSpan = (list: Sentence[], idx: number) => {
     setCards(makeCards(list[idx].words));
@@ -319,6 +436,7 @@ export default function GamePage() {
     const list = shuffle(POOL).slice(0, SPANS_PER_ROUND);
     setSpans(list);
     setSpanIdx(0);
+    scoredSpanRef.current = null;
     loadSpan(list, 0);
     setPhase("playing");
   };
@@ -334,6 +452,14 @@ export default function GamePage() {
           normalizeArabic(sentence.words[i])
     );
     setStatus(ok ? "right" : "wrong");
+
+    if (ok && isClassReadyToPlay && room && myTeamId) {
+      const spanKey = `${room.code}:${room.round}:${spanIdx}:${sentence.words.join(" ")}`;
+      if (scoredSpanRef.current !== spanKey) {
+        scoredSpanRef.current = spanKey;
+        void incrementRoomTeamScore(room.code, myTeamId, student.studentId);
+      }
+    }
   };
 
   const tapCard = (id: number) => {
@@ -386,12 +512,75 @@ export default function GamePage() {
     };
   };
 
+  const showGameplay = !inClassLobby || isClassReadyToPlay;
+
   return (
     <AppShell
       activeSection="game"
       onOpenGuide={() => setGuideOpen(true)}
       topRight={<EnergyBadge value={energy} />}
     >
+      {/* Pemilih Mode di Bagian Atas: Latihan Solo vs Duel Kelas */}
+      <div className="rise mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="radiogroup"
+          aria-label="Mode permainan Jisr Al-Kalam"
+          className="grid w-full grid-cols-2 rounded-2xl border border-rule bg-ivory p-1 shadow-[var(--shadow-paper)] sm:inline-flex sm:w-auto"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={gameMode === "solo"}
+            onClick={() => switchGameMode("solo")}
+            className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all sm:px-5 sm:text-sm ${
+              gameMode === "solo"
+                ? "bg-lapis text-parchment shadow-sm"
+                : "text-ink-soft hover:text-lapis"
+            }`}
+          >
+            <User className="h-4 w-4" strokeWidth={2} />
+            Mode Latihan Solo
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={gameMode === "class"}
+            onClick={() => switchGameMode("class")}
+            className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all sm:px-5 sm:text-sm ${
+              gameMode === "class"
+                ? "bg-lapis text-parchment shadow-sm"
+                : "text-ink-soft hover:text-lapis"
+            }`}
+          >
+            <Swords className="h-4 w-4" strokeWidth={2} />
+            Mode Duel Kelas
+          </button>
+        </div>
+
+        {inClassLobby && room && myTeamMeta && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="inline-flex items-center gap-2 rounded-full border border-black/10 px-3.5 py-1.5 text-xs font-bold shadow-xs"
+              style={{
+                background: myTeamMeta.color,
+                color: myTeamMeta.textOnBg,
+              }}
+            >
+              Tim {myTeamMeta.name}
+              {myPlayer && myPlayer.points > 0 ? ` · +${myPlayer.points} poin` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule bg-ivory px-3 text-xs font-semibold text-ink-soft hover:border-terracotta hover:text-terracotta-deep"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Keluar ({room.code})
+            </button>
+          </div>
+        )}
+      </div>
+
       <section
         aria-label="Arena Jisr Al-Kalam"
         className="rise paper overflow-hidden border-brass/55 bg-parchment/95 shadow-[var(--shadow-paper-lift)]"
@@ -399,9 +588,14 @@ export default function GamePage() {
         {/* Pita Atas Arena: Indikator Bentang + Kaligrafi جِسْرُ الكَلَامِ */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule/70 bg-parchment/90 px-4 py-3 sm:px-7">
           <div className="flex items-center gap-2.5">
-            {phase === "playing" ? (
+            {showGameplay && phase === "playing" ? (
               <span className="inline-flex items-center rounded-full border border-brass/50 bg-ivory px-3.5 py-1 text-xs font-bold text-ink-soft tabular-nums sm:text-sm">
                 Bentang {spanIdx + 1} / {spans.length}
+              </span>
+            ) : inClassLobby && room ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/50 bg-ivory px-3.5 py-1 text-xs font-semibold text-lapis">
+                <Users className="h-3.5 w-3.5 text-brass-deep" />
+                Ruang {room.code} · Ronde {room.round}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/50 bg-ivory px-3.5 py-1 text-xs font-semibold text-ink-soft">
@@ -421,15 +615,49 @@ export default function GamePage() {
           </h1>
         </div>
 
+        {/* Strip Progres 4 Tim Realtime saat tergabung di Ruang Kelas */}
+        {inClassLobby && room && myTeamMeta && (
+          <div className="border-b border-rule/70 bg-ivory/80 px-4 py-2.5 sm:px-7">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {TEAMS.map((t) => {
+                const score = room.teams[t.id]?.score ?? 0;
+                const isMine = t.id === myTeamMeta.id;
+                return (
+                  <div
+                    key={t.id}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs ${
+                      isMine
+                        ? "border-brass bg-parchment font-bold text-lapis"
+                        : "border-rule/80 bg-ivory text-ink-soft"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ background: t.color }}
+                      />
+                      {t.name}
+                    </span>
+                    <span className="font-extrabold text-lapis tabular-nums">
+                      {score}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Panggung Arsitektur Jembatan Batu Pasir + Slot Batu Kunci */}
         <div className="relative bg-[#FAF5EB]">
           <BridgeArchitectureScene
-            built={phase === "intro" ? 0 : built}
-            total={phase === "intro" ? SPANS_PER_ROUND : spans.length}
+            built={!showGameplay || phase === "intro" ? 0 : built}
+            total={!showGameplay || phase === "intro" ? SPANS_PER_ROUND : spans.length}
           />
 
           {/* Overlay Slot Batu Kunci Emas di atas lengkungan jembatan */}
-          {phase === "playing" && sentence && (
+          {showGameplay && phase === "playing" && sentence && (
             <div className="pointer-events-none inset-x-0 top-2 flex flex-col items-center justify-start px-3 pb-3 sm:absolute sm:top-[12%] sm:pb-0">
               <div
                 dir="rtl"
@@ -489,14 +717,123 @@ export default function GamePage() {
         </div>
 
         {/* Bagian Bawah Sungai */}
-        {phase === "intro" && (
+        {inClassLobby && (!room || !myTeamMeta) && (
           <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
             <h2 className="text-xl font-bold text-lapis sm:text-2xl">
-              {canPlay ? "Siap membangun jembatan?" : "Energimu belum cukup"}
+              Gabung Ruang Duel Kelas
+            </h2>
+            <p className="mx-auto mt-2 max-w-[46ch] text-sm leading-relaxed text-ink-soft sm:text-base">
+              Masukkan 4 karakter kode ruang yang ditampilkan guru di proyektor. Kamu akan
+              otomatis masuk ke salah satu dari 4 tim: Lapis, Terakota, Emas, atau Plum.
+            </p>
+
+            <form
+              onSubmit={handleJoinRoom}
+              className="mx-auto mt-6 flex max-w-sm flex-col items-center gap-3 sm:flex-row"
+            >
+              <label htmlFor="room-code-input" className="sr-only">
+                Kode ruang kelas
+              </label>
+              <input
+                id="room-code-input"
+                type="text"
+                value={roomInput}
+                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+                maxLength={6}
+                placeholder="KODE"
+                autoCapitalize="characters"
+                className="h-13 w-full flex-1 rounded-xl border border-rule bg-ivory px-4 text-center font-mono text-2xl font-extrabold tracking-[0.25em] text-lapis uppercase outline-none focus:border-lapis focus:ring-2 focus:ring-lapis/20"
+              />
+              <button
+                type="submit"
+                disabled={joining || roomInput.trim().length < 4}
+                className="btn-terracotta w-full shrink-0 sm:w-auto"
+              >
+                {joining ? "Masuk…" : "Gabung Ruang"}
+              </button>
+            </form>
+
+            {joinError && (
+              <p
+                role="alert"
+                className="mx-auto mt-3 max-w-md rounded-xl border border-terracotta/50 bg-terracotta/10 px-4 py-2.5 text-xs font-semibold text-terracotta-deep"
+              >
+                {joinError}
+              </p>
+            )}
+
+            {joinedCode && !room && !joinError && (
+              <p className="mt-3 text-xs text-ink-soft">
+                Ruang <strong>{joinedCode}</strong> belum aktif atau sudah ditutup guru.{" "}
+                <button
+                  type="button"
+                  onClick={handleLeaveRoom}
+                  className="font-semibold text-terracotta-deep underline"
+                >
+                  Masukkan kode lain
+                </button>
+              </p>
+            )}
+          </div>
+        )}
+
+        {inClassLobby && room && myTeamMeta && room.status === "waiting" && (
+          <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
+            <span
+              className="inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-1.5 text-sm font-bold"
+              style={{
+                background: myTeamMeta.color,
+                color: myTeamMeta.textOnBg,
+              }}
+            >
+              Kamu bergabung di Tim {myTeamMeta.name}
+            </span>
+            <h2 className="mt-4 text-xl font-bold text-lapis sm:text-2xl">
+              Menunggu guru memulai ronde…
+            </h2>
+            <p className="mx-auto mt-2 max-w-[48ch] text-sm leading-relaxed text-ink-soft">
+              Bersiaplah! Begitu guru menekan <strong>Mulai Ronde</strong>, arena akan
+              otomatis terbuka dan setiap kalimat benar langsung menyumbang poin untuk Tim{" "}
+              {myTeamMeta.name}.
+            </p>
+          </div>
+        )}
+
+        {inClassLobby && room && myTeamMeta && room.status === "finished" && (() => {
+          const best = Math.max(...TEAMS.map((t) => room.teams[t.id]?.score ?? 0));
+          const winners = TEAMS.filter((t) => (room.teams[t.id]?.score ?? 0) === best);
+          return (
+            <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
+              <span className="mx-auto inline-flex items-center gap-2 rounded-full border border-brass bg-brass/20 px-4 py-1.5 text-xs font-bold text-lapis-deep">
+                <Crown className="h-4 w-4 text-brass-deep" />
+                Ronde {room.round} Selesai
+              </span>
+              <h2 className="mt-4 text-xl font-bold text-lapis sm:text-2xl">
+                {best > 0
+                  ? `Pemenang sementara: Tim ${winners.map((w) => w.name).join(" & ")}`
+                  : "Ronde berakhir"}
+              </h2>
+              <p className="mx-auto mt-2 max-w-[48ch] text-sm text-ink-soft">
+                Menunggu guru memulai ronde berikutnya atau mereset permainan.
+              </p>
+            </div>
+          );
+        })()}
+
+        {showGameplay && phase === "intro" && (
+          <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
+            <h2 className="text-xl font-bold text-lapis sm:text-2xl">
+              {canPlay
+                ? inClassLobby && myTeamMeta
+                  ? `Siap bantu Tim ${myTeamMeta.name}?`
+                  : "Siap membangun jembatan?"
+                : "Energimu belum cukup"}
             </h2>
             <p className="mx-auto mt-2 max-w-[50ch] text-sm leading-relaxed text-ink-soft sm:text-base">
               {canPlay
-                ? `Susun kepingan kata Arab ke atas lengkungan batu pasir. Satu ronde berisi ${SPANS_PER_ROUND} bentang jembatan dan memakai ${GAME_ROUND_ENERGY_COST} Energi.`
+                ? inClassLobby && myTeamMeta
+                  ? `Susun kepingan kata Arab ke atas lengkungan batu pasir. Setiap bentang benar langsung menambah +1 poin untuk Tim ${myTeamMeta.name}.`
+                  : `Susun kepingan kata Arab ke atas lengkungan batu pasir. Satu ronde berisi ${SPANS_PER_ROUND} bentang jembatan dan memakai ${GAME_ROUND_ENERGY_COST} Energi.`
                 : `Satu ronde memerlukan ${GAME_ROUND_ENERGY_COST} Energi, sedangkan Energimu saat ini ${energy}. Berlatih menulis di Papan Khat untuk mengisi ulang +15 Energi.`}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -517,7 +854,7 @@ export default function GamePage() {
           </div>
         )}
 
-        {phase === "playing" && sentence && (
+        {showGameplay && phase === "playing" && sentence && (
           <div className="px-4 pb-8 pt-5 sm:px-8">
             <p className="text-center text-sm font-semibold text-lapis">
               Arti kalimat:{" "}
@@ -571,12 +908,19 @@ export default function GamePage() {
                 aria-live="polite"
                 className="mx-auto mt-5 flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-xl border border-brass bg-lapis px-5 py-3.5 text-parchment shadow-sm"
               >
-                <p className="flex items-center gap-2.5 font-bold">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brass text-lapis-deep">
-                    <Check className="h-4 w-4" strokeWidth={2.8} />
-                  </span>
-                  Bentang jembatan terpasang sempurna.
-                </p>
+                <div>
+                  <p className="flex items-center gap-2.5 font-bold">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brass text-lapis-deep">
+                      <Check className="h-4 w-4" strokeWidth={2.8} />
+                    </span>
+                    Bentang jembatan terpasang sempurna.
+                  </p>
+                  {inClassLobby && myTeamMeta && (
+                    <p className="mt-1 pl-10 text-xs font-semibold text-brass">
+                      +1 poin langsung masuk ke Tim {myTeamMeta.name}!
+                    </p>
+                  )}
+                </div>
                 <button type="button" onClick={advance} className="btn-terracotta !min-h-11 !px-5">
                   {isLast ? "Selesaikan Jembatan" : "Bentang Berikutnya"}
                   <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
@@ -613,7 +957,7 @@ export default function GamePage() {
           </div>
         )}
 
-        {phase === "done" && (
+        {showGameplay && phase === "done" && (
           <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
             <h2 className="text-xl font-bold text-lapis sm:text-2xl">
               Jembatan selesai dibangun

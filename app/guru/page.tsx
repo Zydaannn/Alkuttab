@@ -1,74 +1,66 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, LogOut, Radio, Swords, Table2, BookPlus, type LucideIcon } from "lucide-react";
+import {
+  BookPlus,
+  GraduationCap,
+  LogOut,
+  PenLine,
+  Radio,
+  Swords,
+  Table2,
+  Wifi,
+  WifiOff,
+  type LucideIcon,
+} from "lucide-react";
 import AppShell, { type NavItem } from "@/components/AppShell";
-import { isTeacherAuthenticated, setTeacherAuthenticated } from "@/lib/student";
-import { GraduationCap } from "lucide-react";
+import GradeRecapTab from "@/components/guru/GradeRecapTab";
+import JisrHostTab from "@/components/guru/JisrHostTab";
+import KhatGradingTab from "@/components/guru/KhatGradingTab";
+import LiveMonitorTab from "@/components/guru/LiveMonitorTab";
+import {
+  subscribeStudents,
+  subscribeSubmissions,
+  type RemoteKhatSubmission,
+  type RemoteStudentRecord,
+} from "@/lib/realtime";
+import {
+  getCanvasSubmissions,
+  isTeacherAuthenticated,
+  setTeacherAuthenticated,
+} from "@/lib/student";
 
 const GURU_NAV: NavItem[] = [
   { label: "Ruang Guru", href: "/guru", icon: GraduationCap },
 ];
 
-interface Tab {
-  id: string;
+type GuruTabId = "live" | "khat" | "jisr" | "rekap" | "materi";
+
+interface TabDef {
+  id: GuruTabId;
   label: string;
   icon: LucideIcon;
-  title: string;
-  text: string;
-  action?: string;
-  note: string;
 }
 
-const TABS: Tab[] = [
-  {
-    id: "live",
-    label: "Pantauan Live",
-    icon: Radio,
-    title: "Belum ada siswa yang terpantau",
-    text: "Daftar siswa aktif, progres materi, skor kuis lima indikator, dan jumlah Energi akan muncul di sini.",
-    note: "Tersambung saat Firebase aktif (Tahap 5).",
-  },
-  {
-    id: "jisr",
-    label: "Jisr Al-Kalam",
-    icon: Swords,
-    title: "Belum ada ruang permainan",
-    text: "Buat kode ruang, pantau empat tim, atur timer, dan tampilkan peta jembatan di proyektor.",
-    action: "Buat Kode Ruang",
-    note: "Aktif bersama permainan realtime (Tahap 5).",
-  },
-  {
-    id: "rekap",
-    label: "Rekap Nilai",
-    icon: Table2,
-    title: "Belum ada nilai untuk direkap",
-    text: "Progres dan skor kelas bisa diekspor ke berkas .csv setelah siswa mengerjakan kuis.",
-    action: "Ekspor .csv",
-    note: "Menunggu data kuis siswa.",
-  },
-  {
-    id: "materi",
-    label: "Kelola Materi",
-    icon: BookPlus,
-    title: "Segera Hadir",
-    text: "Tempat menambah dan mengatur bab baru tanpa menyentuh kode.",
-    note: "Belum tersedia pada prototipe 3 Desember.",
-  },
-];
-
-const TEAMS = [
-  { name: "Lapis", color: "#1B355C" },
-  { name: "Terakota", color: "#D8633C" },
-  { name: "Emas", color: "#C9963B" },
-  { name: "Plum", color: "#6B2D4F" },
+const TABS: TabDef[] = [
+  { id: "live", label: "Pantauan Live", icon: Radio },
+  { id: "khat", label: "Penilaian Khat", icon: PenLine },
+  { id: "jisr", label: "Jisr Al-Kalam", icon: Swords },
+  { id: "rekap", label: "Rekap Nilai", icon: Table2 },
+  { id: "materi", label: "Kelola Materi", icon: BookPlus },
 ];
 
 export default function GuruPage() {
   const router = useRouter();
   const [ok, setOk] = useState(false);
-  const [tab, setTab] = useState(TABS[0].id);
+  const [tab, setTab] = useState<GuruTabId>("live");
+
+  const [students, setStudents] = useState<RemoteStudentRecord[]>([]);
+  const [remoteSubmissions, setRemoteSubmissions] = useState<RemoteKhatSubmission[]>([]);
+  const [studentsConnected, setStudentsConnected] = useState(false);
+  const [submissionsConnected, setSubmissionsConnected] = useState(false);
+  const [localVersion, setLocalVersion] = useState(0);
 
   useEffect(() => {
     if (!isTeacherAuthenticated()) {
@@ -79,10 +71,56 @@ export default function GuruPage() {
     setOk(true);
   }, [router]);
 
+  useEffect(() => {
+    if (!ok) return;
+    const unsubStudents = subscribeStudents((list, connected) => {
+      setStudents(list);
+      setStudentsConnected(connected);
+    });
+    const unsubSubmissions = subscribeSubmissions((list, connected) => {
+      setRemoteSubmissions(list);
+      setSubmissionsConnected(connected);
+    });
+    return () => {
+      unsubStudents();
+      unsubSubmissions();
+    };
+  }, [ok]);
+
+  const mergedSubmissions = useMemo<RemoteKhatSubmission[]>(() => {
+    const map = new Map<string, RemoteKhatSubmission>();
+
+    for (const local of getCanvasSubmissions()) {
+      map.set(local.id, {
+        id: local.id,
+        studentId: local.studentId ?? "local",
+        studentName: local.studentName,
+        wordTarget: local.wordTarget || "Tulis Bebas",
+        note: local.note,
+        imageDataUrl: local.imageDataUrl,
+        createdAt: local.createdAt,
+        grade: local.grade ?? "",
+        feedback: local.feedback ?? "",
+        gradedAt: local.gradedAt,
+      });
+    }
+
+    for (const remote of remoteSubmissions) {
+      map.set(remote.id, remote);
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteSubmissions, localVersion]);
+
   if (!ok) return <div className="min-h-svh" aria-busy="true" />;
 
-  const current = TABS.find((t) => t.id === tab) ?? TABS[0];
-  const Icon = current.icon;
+  const ungradedCount = mergedSubmissions.filter(
+    (s) => !s.grade && !s.feedback
+  ).length;
+  const isLive = studentsConnected || submissionsConnected;
 
   const logout = () => {
     setTeacherAuthenticated(false);
@@ -94,18 +132,40 @@ export default function GuruPage() {
       nav={GURU_NAV}
       logoHref="/guru"
       topRight={
-        <button type="button" onClick={logout} className="btn-paper">
-          <LogOut className="h-4 w-4" strokeWidth={1.9} />
-          Keluar
-        </button>
+        <div className="flex items-center gap-2">
+          <span
+            className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold sm:inline-flex ${
+              isLive
+                ? "border-brass bg-lapis text-parchment"
+                : "border-rule bg-ivory text-ink-soft"
+            }`}
+          >
+            {isLive ? (
+              <Wifi className="h-3.5 w-3.5 text-brass" strokeWidth={2.2} />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" strokeWidth={2} />
+            )}
+            {isLive ? "Tersambung Live" : "Offline · Lokal"}
+          </span>
+
+          <button type="button" onClick={logout} className="btn-paper">
+            <LogOut className="h-4 w-4" strokeWidth={1.9} />
+            Keluar
+          </button>
+        </div>
       }
     >
-      <div className="rise">
-        <h1 className="text-3xl font-bold leading-tight text-lapis sm:text-4xl">Ruang Guru</h1>
-        <p className="mt-2 max-w-[56ch] text-ink-soft">
-          Pantau kelas, jalankan permainan, dan rekap nilai dari satu tempat.
-        </p>
-        <div aria-hidden className="mt-5 h-px w-24 bg-brass" />
+      <div className="rise flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold leading-tight text-lapis sm:text-4xl">
+            Ruang Guru
+          </h1>
+          <p className="mt-2 max-w-[56ch] text-ink-soft">
+            Pantau kelas, nilai tulisan Papan Khat, jalankan Jisr Al-Kalam, dan rekap
+            nilai dari satu tempat.
+          </p>
+          <div aria-hidden className="mt-5 h-px w-24 bg-brass" />
+        </div>
       </div>
 
       <div
@@ -116,6 +176,7 @@ export default function GuruPage() {
       >
         {TABS.map((t) => {
           const active = t.id === tab;
+          const Icon = t.icon;
           return (
             <button
               key={t.id}
@@ -125,13 +186,22 @@ export default function GuruPage() {
               aria-controls="guru-panel"
               id={`tab-${t.id}`}
               onClick={() => setTab(t.id)}
-              className={`min-h-11 shrink-0 rounded-t-lg border border-b-0 px-4 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-t-lg border border-b-0 px-4 text-sm font-semibold transition-colors ${
                 active
                   ? "border-rule bg-ivory text-lapis"
                   : "border-transparent text-ink-soft hover:text-lapis"
               }`}
             >
-              {t.label}
+              <Icon
+                className={`h-4 w-4 ${active ? "text-terracotta" : "text-ink-soft"}`}
+                strokeWidth={1.9}
+              />
+              <span>{t.label}</span>
+              {t.id === "khat" && ungradedCount > 0 && (
+                <span className="rounded-full bg-terracotta px-2 py-0.5 text-[0.68rem] font-bold text-ivory tabular-nums">
+                  {ungradedCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -140,49 +210,55 @@ export default function GuruPage() {
       <section
         id="guru-panel"
         role="tabpanel"
-        aria-labelledby={`tab-${current.id}`}
-        className="rise paper -mt-px rounded-tl-none px-6 py-10 sm:px-10 sm:py-14"
+        aria-labelledby={`tab-${tab}`}
+        className="rise paper -mt-px rounded-tl-none px-5 py-7 sm:px-8 sm:py-9"
         style={{ animationDelay: "160ms" }}
       >
-        <div className="mx-auto flex max-w-lg flex-col items-center text-center">
-          <span
-            className="grid h-16 w-16 place-items-center rounded-full text-lapis"
-            style={{
-              background: "radial-gradient(circle at 35% 30%, #fffaf0, #f1e2c4)",
-              boxShadow: "0 0 0 1px rgb(201 150 59 / 0.55), 0 0 0 5px #faf5eb, 0 0 0 6px rgb(201 150 59 / 0.28)",
-            }}
-          >
-            <Icon className="h-7 w-7" strokeWidth={1.5} />
-          </span>
-          <h2 className="mt-6 text-xl font-bold text-lapis">{current.title}</h2>
-          <p className="mt-2 text-ink-soft">{current.text}</p>
+        {tab === "live" && (
+          <LiveMonitorTab
+            students={students}
+            submissionCount={mergedSubmissions.length}
+          />
+        )}
 
-          {current.id === "jisr" && (
-            <ul className="mt-6 flex flex-wrap justify-center gap-2" aria-label="Warna empat tim">
-              {TEAMS.map((t) => (
-                <li
-                  key={t.name}
-                  className="inline-flex items-center gap-2 rounded-full border border-rule bg-parchment px-3 py-1.5 text-sm font-medium text-ink"
-                >
-                  <span aria-hidden className="h-3 w-3 rounded-full" style={{ background: t.color }} />
-                  {t.name}
-                </li>
-              ))}
-            </ul>
-          )}
+        {tab === "khat" && (
+          <KhatGradingTab
+            submissions={mergedSubmissions}
+            onLocalGraded={() => setLocalVersion((v) => v + 1)}
+          />
+        )}
 
-          {current.action && (
-            <button
-              type="button"
-              disabled
-              className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-lg border border-rule bg-parchment px-5 text-sm font-semibold text-ink-soft opacity-70"
+        {tab === "jisr" && <JisrHostTab />}
+
+        {tab === "rekap" && (
+          <GradeRecapTab
+            students={students}
+            submissions={mergedSubmissions}
+          />
+        )}
+
+        {tab === "materi" && (
+          <div className="mx-auto flex max-w-lg flex-col items-center py-8 text-center">
+            <span
+              className="grid h-16 w-16 place-items-center rounded-full text-lapis"
+              style={{
+                background: "radial-gradient(circle at 35% 30%, #fffaf0, #f1e2c4)",
+                boxShadow:
+                  "0 0 0 1px rgb(201 150 59 / 0.55), 0 0 0 5px #faf5eb, 0 0 0 6px rgb(201 150 59 / 0.28)",
+              }}
             >
-              {current.id === "rekap" && <Download className="h-4 w-4" />}
-              {current.action}
-            </button>
-          )}
-          <p className="mt-4 text-xs font-medium text-brass-deep">{current.note}</p>
-        </div>
+              <BookPlus className="h-7 w-7" strokeWidth={1.5} />
+            </span>
+            <h2 className="mt-6 text-xl font-bold text-lapis">Segera Hadir</h2>
+            <p className="mt-2 text-ink-soft">
+              Tempat menambah dan mengatur bab baru tanpa menyentuh kode.
+            </p>
+            <p className="mt-4 text-xs font-medium text-brass-deep">
+              Belum tersedia pada prototipe saat ini. Penambahan bab langsung melalui
+              arsitektur modular di <code>/data/chapters/</code>.
+            </p>
+          </div>
+        )}
       </section>
     </AppShell>
   );

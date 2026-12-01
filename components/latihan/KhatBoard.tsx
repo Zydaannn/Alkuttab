@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eraser,
   Eye,
   EyeOff,
   Keyboard,
+  MessageSquareText,
   PenTool,
   Play,
   Send,
@@ -19,8 +21,20 @@ import {
 } from "lucide-react";
 import ArabicKeyboard from "@/components/chapter/ArabicKeyboard";
 import type { MufrodatItem } from "@/data/chapters";
-import { CANVAS_PRACTICE_ENERGY_REWARD, saveCanvasSubmission } from "@/lib/student";
+import { hasArabicText } from "@/lib/arabic";
+import {
+  pushSubmissionToFirebase,
+  subscribeSubmissions,
+  type RemoteKhatSubmission,
+} from "@/lib/realtime";
+import {
+  CANVAS_PRACTICE_ENERGY_REWARD,
+  getCanvasSubmissions,
+  rewardCanvasPractice,
+  saveCanvasSubmission,
+} from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
+import { useStudent } from "@/lib/useStudent";
 
 type Mode = "contoh" | "bebas";
 
@@ -93,14 +107,66 @@ export default function KhatBoard({ words }: Props) {
   const [showLines, setShowLines] = useState(true);
   const [showGhost, setShowGhost] = useState(true);
   const [strokeCount, setStrokeCount] = useState(0);
+  const { student } = useStudent();
   const [note, setNote] = useState("");
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [remoteSubmissions, setRemoteSubmissions] = useState<RemoteKhatSubmission[]>([]);
+  const [localVersion, setLocalVersion] = useState(0);
   const [result, setResult] = useState<
-    null | { kind: "ok"; gained: number } | { kind: "empty" } | { kind: "fail" }
+    | null
+    | { kind: "ok"; gained: number; synced: boolean }
+    | { kind: "empty" }
+    | { kind: "fail" }
   >(null);
 
   const { playingId, errorId, toggle, stop } = useSingleAudio();
   const word = words[wordIdx];
+
+  useEffect(() => {
+    const unsub = subscribeSubmissions((items) => {
+      setRemoteSubmissions(items);
+    });
+    return unsub;
+  }, []);
+
+  const myHistory = useMemo<RemoteKhatSubmission[]>(() => {
+    const myId = student?.studentId;
+    const myName = student?.name?.trim().toLowerCase();
+    const map = new Map<string, RemoteKhatSubmission>();
+
+    for (const local of getCanvasSubmissions()) {
+      const belongsToMe =
+        (myId && local.studentId === myId) ||
+        (!local.studentId && myName && local.studentName.trim().toLowerCase() === myName);
+      if (!belongsToMe) continue;
+      map.set(local.id, {
+        id: local.id,
+        studentId: local.studentId ?? myId ?? "local",
+        studentName: local.studentName,
+        wordTarget: local.wordTarget || "Tulis Bebas",
+        note: local.note,
+        imageDataUrl: local.imageDataUrl,
+        createdAt: local.createdAt,
+        grade: local.grade ?? "",
+        feedback: local.feedback ?? "",
+        gradedAt: local.gradedAt,
+      });
+    }
+
+    for (const remote of remoteSubmissions) {
+      const belongsToMe =
+        (myId && remote.studentId === myId) ||
+        (myName && remote.studentName.trim().toLowerCase() === myName);
+      if (!belongsToMe) continue;
+      map.set(remote.id, remote);
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student?.studentId, student?.name, remoteSubmissions, localVersion]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -238,36 +304,71 @@ export default function KhatBoard({ words }: Props) {
 
   const hasInk = strokesRef.current.some((s) => !s.erase);
 
-  const submit = () => {
+  const submit = async () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || submitting) return;
     if (!hasInk) {
       setResult({ kind: "empty" });
       return;
     }
-    const scale = Math.min(1, 900 / canvas.width);
-    const off = document.createElement("canvas");
-    off.width = Math.round(canvas.width * scale);
-    off.height = Math.round(canvas.height * scale);
-    const octx = off.getContext("2d");
-    if (!octx) return;
-    octx.fillStyle = "#FFFDF9";
-    octx.fillRect(0, 0, off.width, off.height);
-    octx.drawImage(canvas, 0, 0, off.width, off.height);
-    const imageDataUrl = off.toDataURL("image/webp", 0.7);
 
-    const prefix = mode === "contoh" && word ? `[${word.arabic}] ` : "";
-    const { stored } = saveCanvasSubmission({
-      imageDataUrl,
-      note: `${prefix}${note}`.trim(),
-    });
-    if (stored) {
-      setResult({ kind: "ok", gained: CANVAS_PRACTICE_ENERGY_REWARD });
-      clearAll();
-      setNote("");
-      setKeyboardOpen(false);
-    } else {
-      setResult({ kind: "fail" });
+    setSubmitting(true);
+    try {
+      const scale = Math.min(1, 720 / canvas.width);
+      const off = document.createElement("canvas");
+      off.width = Math.max(1, Math.round(canvas.width * scale));
+      off.height = Math.max(1, Math.round(canvas.height * scale));
+      const octx = off.getContext("2d");
+      if (!octx) return;
+      octx.fillStyle = "#FFFDF9";
+      octx.fillRect(0, 0, off.width, off.height);
+      octx.drawImage(canvas, 0, 0, off.width, off.height);
+
+      let imageDataUrl = off.toDataURL("image/webp", 0.65);
+      if (imageDataUrl.startsWith("data:image/png")) {
+        imageDataUrl = off.toDataURL("image/jpeg", 0.65);
+      }
+
+      const wordTarget = mode === "contoh" && word ? word.arabic : "Tulis Bebas";
+      const cleanNote = note.trim();
+
+      const { submission, stored } = saveCanvasSubmission({
+        imageDataUrl,
+        note: cleanNote,
+        wordTarget,
+        skipReward: true,
+      });
+
+      const remoteRecord: RemoteKhatSubmission = {
+        id: submission.id,
+        studentId: submission.studentId ?? student?.studentId ?? "local",
+        studentName: submission.studentName,
+        wordTarget,
+        note: cleanNote,
+        imageDataUrl,
+        createdAt: submission.createdAt,
+        grade: "",
+        feedback: "",
+      };
+
+      const synced = await pushSubmissionToFirebase(remoteRecord);
+
+      if (stored || synced) {
+        rewardCanvasPractice();
+        setLocalVersion((v) => v + 1);
+        setResult({
+          kind: "ok",
+          gained: CANVAS_PRACTICE_ENERGY_REWARD,
+          synced,
+        });
+        clearAll();
+        setNote("");
+        setKeyboardOpen(false);
+      } else {
+        setResult({ kind: "fail" });
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -671,10 +772,13 @@ export default function KhatBoard({ words }: Props) {
         <button
           type="button"
           onClick={submit}
+          disabled={submitting}
           className="btn-terracotta !min-h-12 w-full shrink-0 !px-6 text-sm sm:w-auto"
         >
           <Send className="h-4 w-4" strokeWidth={2} />
-          Kirim ke Guru (+{CANVAS_PRACTICE_ENERGY_REWARD} Energi)
+          {submitting
+            ? "Mengirim…"
+            : `Kirim ke Guru (+${CANVAS_PRACTICE_ENERGY_REWARD} Energi)`}
         </button>
       </div>
 
@@ -697,7 +801,11 @@ export default function KhatBoard({ words }: Props) {
             <Check className="h-5 w-5" strokeWidth={2.6} />
           </span>
           <div>
-            <p className="text-sm font-bold">Tulisanmu terkirim ke Guru.</p>
+            <p className="text-sm font-bold">
+              {result.synced
+                ? "Tulisanmu terkirim ke Ruang Guru."
+                : "Tulisan tersimpan lokal (sedang offline)."}
+            </p>
             <p className="text-xs text-parchment/85">
               <Zap className="-mt-0.5 mr-1 inline h-3.5 w-3.5 text-brass" fill="currentColor" />+
               {result.gained} Energi ditambahkan. Siap bermain Jisr Al-Kalam.
@@ -722,6 +830,113 @@ export default function KhatBoard({ words }: Props) {
           lagi.
         </p>
       )}
+
+      {/* Riwayat Kiriman & Ulasan Guru (Realtime) */}
+      <div className="mt-6 border-t border-rule/80 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MessageSquareText className="h-4 w-4 text-lapis" strokeWidth={2} />
+            <h3 className="text-sm font-bold text-lapis sm:text-base">
+              Riwayat Kiriman &amp; Ulasan Guru
+            </h3>
+          </div>
+          <span className="rounded-full border border-rule bg-ivory px-3 py-0.5 text-xs font-semibold text-ink-soft tabular-nums">
+            {myHistory.length} kiriman
+          </span>
+        </div>
+
+        {myHistory.length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-rule bg-ivory/70 px-4 py-4 text-center text-xs text-ink-soft sm:text-sm">
+            Belum ada tulisan yang dikirim. Setelah mengirim tulisan, nilai dan ulasan guru
+            akan langsung muncul di sini.
+          </p>
+        ) : (
+          <ul className="mt-3.5 grid gap-3 sm:grid-cols-2">
+            {myHistory.slice(0, 6).map((item) => {
+              const hasReview = Boolean(item.grade || item.feedback);
+              const targetIsArabic = hasArabicText(item.wordTarget);
+              return (
+                <li
+                  key={item.id}
+                  className="paper flex flex-col gap-3 overflow-hidden p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      {targetIsArabic ? (
+                        <p
+                          lang="ar"
+                          dir="rtl"
+                          className="text-2xl font-bold leading-loose text-lapis"
+                        >
+                          {item.wordTarget}
+                        </p>
+                      ) : (
+                        <p className="text-xs font-bold uppercase tracking-wide text-lapis">
+                          {item.wordTarget}
+                        </p>
+                      )}
+                      <p className="text-[0.7rem] text-ink-soft">
+                        {new Date(item.createdAt).toLocaleString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </div>
+
+                    {item.grade ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-brass bg-lapis px-3 py-1 text-xs font-bold text-parchment">
+                        <Check className="h-3.5 w-3.5 text-brass" strokeWidth={2.5} />
+                        {item.grade}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-parchment px-2.5 py-1 text-[0.7rem] font-semibold text-ink-soft">
+                        <Clock className="h-3 w-3" strokeWidth={2} />
+                        Menunggu ulasan
+                      </span>
+                    )}
+                  </div>
+
+                  {item.imageDataUrl && (
+                    <div className="overflow-hidden rounded-lg border border-rule bg-ivory">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imageDataUrl}
+                        alt={`Tulisan khat ${item.wordTarget}`}
+                        className="h-32 w-full object-contain"
+                      />
+                    </div>
+                  )}
+
+                  {item.note && (
+                    <p
+                      dir={hasArabicText(item.note) ? "rtl" : "ltr"}
+                      lang={hasArabicText(item.note) ? "ar" : "id"}
+                      className={`text-ink-soft ${
+                        hasArabicText(item.note)
+                          ? "text-2xl leading-loose"
+                          : "text-xs leading-relaxed"
+                      }`}
+                    >
+                      {item.note}
+                    </p>
+                  )}
+
+                  {hasReview && (
+                    <div className="rounded-lg border border-brass/50 bg-parchment px-3 py-2.5 text-xs">
+                      <p className="font-bold text-lapis">Ulasan Guru</p>
+                      <p className="mt-0.5 leading-relaxed text-ink">
+                        {item.feedback || "Bagus, teruskan latihan menulismu."}
+                      </p>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
