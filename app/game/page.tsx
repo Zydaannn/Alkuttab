@@ -59,74 +59,227 @@ function makeCards(words: string[]): Card[] {
   return out;
 }
 
-/** Pemandangan jembatan batu pasir di atas sungai biru lapis. */
-function BridgeScene({ built, current, total }: { built: number; current: number; total: number }) {
-  const spanW = 112;
-  const startX = 92;
+/**
+ * Ilustrasi arsitektur jembatan batu pasir melengkung dengan ornamen Islami,
+ * membentang di atas sungai biru lapis berlapis dan tepian terakota bertingkat.
+ */
+function BridgeArchitectureScene({
+  built,
+  total,
+}: {
+  built: number;
+  total: number;
+}) {
   return (
     <svg
-      viewBox="0 0 600 170"
+      viewBox="0 0 900 320"
       role="img"
-      aria-label={`Jembatan: ${built} dari ${total} bentang selesai`}
-      className="h-auto w-full"
+      aria-label={`Jembatan batu pasir melengkung: ${built} dari ${total} bentang selesai`}
+      className="h-auto w-full select-none"
+      preserveAspectRatio="xMidYMax slice"
     >
       <defs>
-        <linearGradient id="river" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2A4A7C" />
-          <stop offset="1" stopColor="#122440" />
+        <linearGradient id="skyParchment" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FAF5EB" />
+          <stop offset="100%" stopColor="#F3E8D4" />
         </linearGradient>
-        <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ECD3A6" />
-          <stop offset="1" stopColor="#D2AD72" />
+
+        <linearGradient id="lapisRiver" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#2E5790" />
+          <stop offset="45%" stopColor="#1B355C" />
+          <stop offset="100%" stopColor="#122440" />
         </linearGradient>
+
+        <linearGradient id="sandstoneFace" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F2E4C8" />
+          <stop offset="55%" stopColor="#E4CBA0" />
+          <stop offset="100%" stopColor="#CCA972" />
+        </linearGradient>
+
+        <linearGradient id="sandstoneParapet" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F5EAD2" />
+          <stop offset="100%" stopColor="#DEC292" />
+        </linearGradient>
+
+        <linearGradient id="vaultShadow" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#8E6C3E" />
+          <stop offset="100%" stopColor="#654927" />
+        </linearGradient>
+
+        <linearGradient id="terracottaTop" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#D8633C" />
+          <stop offset="100%" stopColor="#C1512C" />
+        </linearGradient>
+
+        <linearGradient id="terracottaStep" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#B84B27" />
+          <stop offset="100%" stopColor="#94381A" />
+        </linearGradient>
+
+        <pattern id="islamicFiligree" width="36" height="36" patternUnits="userSpaceOnUse">
+          <path
+            d="M18 2 L23 13 L34 18 L23 23 L18 34 L13 23 L2 18 L13 13 Z"
+            fill="none"
+            stroke="#B68F56"
+            strokeWidth="0.9"
+            strokeOpacity="0.45"
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r="6"
+            fill="none"
+            stroke="#B68F56"
+            strokeWidth="0.7"
+            strokeOpacity="0.35"
+          />
+        </pattern>
       </defs>
-      <rect x="0" y="0" width="600" height="170" fill="#F3E7D0" />
-      <rect x="0" y="92" width="600" height="78" fill="url(#river)" />
-      {[0, 1, 2].map((i) => (
+
+      {/* Latar langit perkamen + ornamen samar */}
+      <rect width="900" height="320" fill="url(#skyParchment)" />
+      <rect width="900" height="218" fill="url(#islamicFiligree)" opacity="0.22" />
+
+      {/* Sungai Biru Lapis Berlapis */}
+      <rect x="0" y="218" width="900" height="102" fill="url(#lapisRiver)" />
+      {/* Lapisan gelombang sungai */}
+      <path
+        d="M120 236 Q260 230 450 237 T780 236 L820 264 Q600 258 450 266 T100 264 Z"
+        fill="#264B80"
+        opacity="0.55"
+      />
+      <path
+        d="M90 276 Q300 270 460 278 T810 276 L840 304 Q600 296 450 306 T80 304 Z"
+        fill="#162E52"
+        opacity="0.7"
+      />
+      {[
+        { x: 245, y: 244, w: 96 },
+        { x: 430, y: 256, w: 120 },
+        { x: 310, y: 288, w: 130 },
+        { x: 525, y: 294, w: 100 },
+      ].map((r, i) => (
         <path
           key={i}
-          d={`M${40 + i * 190} ${122 + (i % 2) * 14} q18 -8 36 0 t36 0 t36 0`}
+          d={`M${r.x} ${r.y} Q${r.x + r.w * 0.25} ${r.y - 3} ${r.x + r.w * 0.5} ${r.y} T${r.x + r.w} ${r.y}`}
           fill="none"
-          stroke="#8FA9D1"
-          strokeOpacity="0.45"
-          strokeWidth="2"
+          stroke="#9BB5D9"
+          strokeOpacity="0.38"
+          strokeWidth="1.6"
           strokeLinecap="round"
         />
       ))}
-      {/* tepi sungai */}
-      <path d="M0 78 H92 V170 H0 Z" fill="url(#stone)" stroke="#B8925A" strokeWidth="1.5" />
-      <path d={`M${startX + spanW * total} 78 H600 V170 H${startX + spanW * total} Z`} fill="url(#stone)" stroke="#B8925A" strokeWidth="1.5" />
-      {Array.from({ length: total }).map((_, i) => {
-        const x = startX + i * spanW;
-        const done = i < built;
-        const active = i === current && !done;
-        return (
-          <g key={i}>
-            {done ? (
-              <>
-                <path
-                  d={`M${x} 78 H${x + spanW} V100 H${x + spanW} Q${x + spanW / 2} 150 ${x} 100 Z`}
-                  fill="url(#stone)"
-                  stroke="#B8925A"
-                  strokeWidth="1.5"
-                />
-                <path d={`M${x} 78 H${x + spanW}`} stroke="#8F6A1F" strokeWidth="3" />
-                {[1, 2, 3].map((k) => (
-                  <path key={k} d={`M${x + (spanW / 4) * k} 78 V90`} stroke="#B8925A" strokeWidth="1" />
-                ))}
-              </>
-            ) : (
-              <path
-                d={`M${x} 78 H${x + spanW}`}
-                stroke={active ? "#D8633C" : "#C9963B"}
-                strokeWidth={active ? 4 : 2.5}
-                strokeDasharray="7 7"
-                strokeLinecap="round"
-              />
-            )}
-          </g>
-        );
-      })}
+
+      {/* Tepian Terakota Bertingkat (Kiri) */}
+      <polygon points="0,218 220,218 168,266 0,266" fill="url(#terracottaTop)" />
+      <polygon points="0,266 168,266 154,288 0,288" fill="url(#terracottaStep)" />
+      <polygon points="0,288 154,288 134,320 0,320" fill="#812F14" />
+      <line x1="0" y1="266" x2="168" y2="266" stroke="#EE906F" strokeWidth="1.4" opacity="0.65" />
+      <line x1="0" y1="288" x2="154" y2="288" stroke="#D8633C" strokeWidth="1.2" opacity="0.55" />
+
+      {/* Tepian Terakota Bertingkat (Kanan) */}
+      <polygon points="680,218 900,218 900,266 732,266" fill="url(#terracottaTop)" />
+      <polygon points="732,266 900,266 900,288 746,288" fill="url(#terracottaStep)" />
+      <polygon points="746,288 900,288 900,320 766,320" fill="#812F14" />
+      <line x1="732" y1="266" x2="900" y2="266" stroke="#EE906F" strokeWidth="1.4" opacity="0.65" />
+      <line x1="746" y1="288" x2="900" y2="288" stroke="#D8633C" strokeWidth="1.2" opacity="0.55" />
+
+      {/* Bayangan lengkung jembatan di atas air */}
+      <path
+        d="M210 218 Q450 238 690 218 L665 232 Q450 248 235 232 Z"
+        fill="#0E1D34"
+        opacity="0.5"
+      />
+
+      {/* Kedalaman rongga lengkung utama & lengkung samping (vault stone) */}
+      <path
+        d="M218 228 C258 138 642 138 682 228 L664 228 C628 154 272 154 236 228 Z"
+        fill="url(#vaultShadow)"
+      />
+      <path
+        d="M114 224 C116 172 142 150 162 144 C182 150 206 172 208 224 L196 224 C194 182 178 164 162 158 C146 164 128 182 126 224 Z"
+        fill="url(#vaultShadow)"
+      />
+      <path
+        d="M692 224 C694 172 718 150 738 144 C758 150 784 172 786 224 L774 224 C772 182 754 164 738 158 C722 164 706 182 704 224 Z"
+        fill="url(#vaultShadow)"
+      />
+
+      {/* Badan Utama Jembatan Batu Pasir Melengkung */}
+      <path
+        d="M84 114 Q450 52 816 114 L816 224 L786 224 C784 172 758 150 738 144 C718 150 694 172 692 224 L670 224 C636 134 264 134 230 224 L208 224 C206 172 182 150 162 144 C142 150 116 172 114 224 L84 224 Z"
+        fill="url(#sandstoneFace)"
+        stroke="#A4814C"
+        strokeWidth="1.8"
+      />
+
+      {/* Panel ornamen ukiran Islami pada spandrel jembatan */}
+      <path
+        d="M236 146 Q335 112 450 105 Q565 112 664 146 L656 176 Q550 132 450 128 Q350 132 244 176 Z"
+        fill="url(#islamicFiligree)"
+        stroke="#B68F56"
+        strokeWidth="1"
+        opacity="0.7"
+      />
+      <path
+        d="M110 130 L212 120 L212 206 C198 160 176 144 162 138 C146 144 124 160 110 206 Z"
+        fill="url(#islamicFiligree)"
+        opacity="0.55"
+      />
+      <path
+        d="M688 120 L790 130 L790 206 C776 160 754 144 738 138 C724 144 702 160 688 206 Z"
+        fill="url(#islamicFiligree)"
+        opacity="0.55"
+      />
+
+      {/* Susunan Parapet Melengkung & Lis Batu Atas */}
+      <path
+        d="M84 96 Q450 32 816 96 L816 116 Q450 54 84 116 Z"
+        fill="url(#sandstoneParapet)"
+        stroke="#A4814C"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M84 106 Q450 43 816 106"
+        fill="none"
+        stroke="#C9963B"
+        strokeWidth="1.4"
+        opacity="0.7"
+      />
+
+      {/* Bingkai lengkungan utama & samping */}
+      <path
+        d="M230 224 C264 134 636 134 670 224"
+        fill="none"
+        stroke="#9A7642"
+        strokeWidth="2.4"
+      />
+      <path
+        d="M114 224 C116 172 142 150 162 144 C182 150 206 172 208 224"
+        fill="none"
+        stroke="#9A7642"
+        strokeWidth="2"
+      />
+      <path
+        d="M692 224 C694 172 718 150 738 144 C758 150 784 172 786 224"
+        fill="none"
+        stroke="#9A7642"
+        strokeWidth="2"
+      />
+
+      {/* Pilar Ujung Jembatan Kiri & Kanan */}
+      <g>
+        <rect x="66" y="92" width="38" height="136" fill="url(#sandstoneFace)" stroke="#A4814C" strokeWidth="1.8" />
+        <rect x="60" y="84" width="50" height="10" rx="2" fill="url(#sandstoneParapet)" stroke="#A4814C" strokeWidth="1.6" />
+        <line x1="72" y1="126" x2="98" y2="126" stroke="#B68F56" strokeWidth="1.2" />
+        <line x1="72" y1="176" x2="98" y2="176" stroke="#B68F56" strokeWidth="1.2" />
+      </g>
+      <g>
+        <rect x="796" y="92" width="38" height="136" fill="url(#sandstoneFace)" stroke="#A4814C" strokeWidth="1.8" />
+        <rect x="790" y="84" width="50" height="10" rx="2" fill="url(#sandstoneParapet)" stroke="#A4814C" strokeWidth="1.6" />
+        <line x1="802" y1="126" x2="828" y2="126" stroke="#B68F56" strokeWidth="1.2" />
+        <line x1="802" y1="176" x2="828" y2="176" stroke="#B68F56" strokeWidth="1.2" />
+      </g>
     </svg>
   );
 }
@@ -172,8 +325,9 @@ export default function GamePage() {
 
   const sentence = spans[spanIdx];
 
-  const check = (next: (number | null)[]) => {
-    const ok = next.every(
+  const handleCheckBridge = () => {
+    if (!sentence || slots.some((s) => s === null) || status === "right") return;
+    const ok = slots.every(
       (id, i) =>
         id !== null &&
         normalizeArabic(cards.find((c) => c.id === id)!.text) ===
@@ -189,8 +343,7 @@ export default function GamePage() {
     const next = [...slots];
     next[at] = id;
     setSlots(next);
-    if (next.every((s) => s !== null)) check(next);
-    else setStatus("idle");
+    setStatus("idle");
   };
 
   const tapSlot = (i: number) => {
@@ -202,6 +355,7 @@ export default function GamePage() {
   };
 
   const resetSpan = () => {
+    if (!sentence) return;
     setSlots(Array(sentence.words.length).fill(null));
     setStatus("idle");
   };
@@ -217,6 +371,20 @@ export default function GamePage() {
 
   const built = phase === "done" ? spans.length : spanIdx + (status === "right" ? 1 : 0);
   const isLast = spanIdx + 1 >= spans.length;
+  const allFilled = slots.length > 0 && slots.every((s) => s !== null);
+  const hasAnyFilled = slots.some((s) => s !== null);
+
+  // Sudut kemiringan lembut batu kunci mengikuti lengkung jembatan (hanya di layar sm+ agar rapi di HP)
+  const getKeystoneArchStyle = (idx: number, totalSlots: number) => {
+    if (totalSlots < 2 || totalSlots > 4) return undefined;
+    const mid = (totalSlots - 1) / 2;
+    const offset = idx - mid; // dalam RTL: index 0 di kanan
+    const rotateDeg = offset * -3.5;
+    const dropPx = Math.abs(offset) * Math.abs(offset) * 5;
+    return {
+      ["--arch-transform" as string]: `translateY(${dropPx}px) rotate(${rotateDeg}deg)`,
+    };
+  };
 
   return (
     <AppShell
@@ -224,42 +392,118 @@ export default function GamePage() {
       onOpenGuide={() => setGuideOpen(true)}
       topRight={<EnergyBadge value={energy} />}
     >
-      <header className="rise">
-        <h1
-          lang="ar"
-          dir="rtl"
-          className="font-calligraphy text-4xl font-bold leading-loose text-lapis sm:text-5xl"
-        >
-          جِسْرُ الكَلَامِ
-        </h1>
-        <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-ink-soft sm:text-base">
-          Susun kata menjadi kalimat yang benar untuk menyelesaikan jembatan batu di atas sungai.
-        </p>
-        <div aria-hidden className="mt-4 h-px w-24 bg-brass" />
-      </header>
+      <section
+        aria-label="Arena Jisr Al-Kalam"
+        className="rise paper overflow-hidden border-brass/55 bg-parchment/95 shadow-[var(--shadow-paper-lift)]"
+      >
+        {/* Pita Atas Arena: Indikator Bentang + Kaligrafi جِسْرُ الكَلَامِ */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule/70 bg-parchment/90 px-4 py-3 sm:px-7">
+          <div className="flex items-center gap-2.5">
+            {phase === "playing" ? (
+              <span className="inline-flex items-center rounded-full border border-brass/50 bg-ivory px-3.5 py-1 text-xs font-bold text-ink-soft tabular-nums sm:text-sm">
+                Bentang {spanIdx + 1} / {spans.length}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/50 bg-ivory px-3.5 py-1 text-xs font-semibold text-ink-soft">
+                <Zap className="h-3.5 w-3.5 text-brass-deep" fill="currentColor" />
+                {SPANS_PER_ROUND} Bentang · {GAME_ROUND_ENERGY_COST} Energi
+              </span>
+            )}
+          </div>
 
-      <section className="rise paper mt-8 overflow-hidden" style={{ animationDelay: "100ms" }}>
-        <BridgeScene
-          built={phase === "intro" ? 0 : built}
-          current={spanIdx}
-          total={phase === "intro" ? SPANS_PER_ROUND : spans.length}
-        />
+          <h1
+            lang="ar"
+            dir="rtl"
+            className="font-calligraphy text-3xl font-bold leading-loose sm:text-4xl"
+          >
+            <span className="text-brass-deep">جِسْرُ</span>{" "}
+            <span className="text-lapis">الْكَلَامِ</span>
+          </h1>
+        </div>
 
+        {/* Panggung Arsitektur Jembatan Batu Pasir + Slot Batu Kunci */}
+        <div className="relative bg-[#FAF5EB]">
+          <BridgeArchitectureScene
+            built={phase === "intro" ? 0 : built}
+            total={phase === "intro" ? SPANS_PER_ROUND : spans.length}
+          />
+
+          {/* Overlay Slot Batu Kunci Emas di atas lengkungan jembatan */}
+          {phase === "playing" && sentence && (
+            <div className="pointer-events-none inset-x-0 top-2 flex flex-col items-center justify-start px-3 pb-3 sm:absolute sm:top-[12%] sm:pb-0">
+              <div
+                dir="rtl"
+                aria-label="Slot batu kunci jembatan"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3"
+              >
+                {slots.map((id, i) => {
+                  const card = id === null ? null : cards.find((c) => c.id === id)!;
+                  const archStyle = getKeystoneArchStyle(i, slots.length);
+
+                  let tileCls =
+                    "border-2 border-brass bg-gradient-to-b from-[#EDE0C4] to-[#D7BA8B] shadow-[inset_0_2px_6px_rgb(143_106_31/0.35),0_4px_10px_rgb(27_53_92/0.2)]";
+                  if (card) {
+                    if (status === "right") {
+                      tileCls =
+                        "border-2 border-brass bg-lapis text-parchment shadow-[0_0_0_3px_#C9963B,0_6px_14px_rgb(27_53_92/0.35)]";
+                    } else if (status === "wrong") {
+                      tileCls =
+                        "border-2 border-terracotta bg-[#FDF1EC] text-terracotta-deep shadow-[0_0_0_3px_rgb(216_99_60/0.35),0_4px_10px_rgb(27_53_92/0.2)]";
+                    } else {
+                      tileCls =
+                        "border-2 border-[#BFA374] bg-ivory text-lapis shadow-[0_0_0_3px_#DFC79E,0_4px_12px_rgb(27_53_92/0.24)] hover:-translate-y-0.5";
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => tapSlot(i)}
+                      disabled={!card || status === "right"}
+                      style={archStyle}
+                      aria-label={
+                        card
+                          ? `Slot ${i + 1}: ${card.text}, ketuk untuk mengembalikan`
+                          : `Slot ${i + 1} kosong`
+                      }
+                      className={`flex min-h-14 min-w-[5.25rem] items-center justify-center rounded-xl px-3.5 py-1.5 transition-all sm:min-h-[4rem] sm:min-w-[6.75rem] sm:px-4 ${archStyle ? "sm:[transform:var(--arch-transform)]" : ""} ${tileCls}`}
+                    >
+                      {card ? (
+                        <span
+                          lang="ar"
+                          dir="rtl"
+                          className="text-2xl font-bold leading-loose sm:text-[1.7rem]"
+                        >
+                          {card.text}
+                        </span>
+                      ) : (
+                        <span className="h-2 w-2 rounded-full bg-brass/55" aria-hidden />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bagian Bawah Sungai */}
         {phase === "intro" && (
           <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
             <h2 className="text-xl font-bold text-lapis sm:text-2xl">
               {canPlay ? "Siap membangun jembatan?" : "Energimu belum cukup"}
             </h2>
-            <p className="mx-auto mt-2 max-w-[48ch] text-sm leading-relaxed text-ink-soft sm:text-base">
+            <p className="mx-auto mt-2 max-w-[50ch] text-sm leading-relaxed text-ink-soft sm:text-base">
               {canPlay
-                ? `Satu ronde berisi ${SPANS_PER_ROUND} bentang jembatan dan memakai ${GAME_ROUND_ENERGY_COST} Energi.`
-                : `Satu ronde memerlukan ${GAME_ROUND_ENERGY_COST} Energi, sedangkan Energimu ${energy}. Tulis di Papan Khat untuk mengisi ulang +15 Energi.`}
+                ? `Susun kepingan kata Arab ke atas lengkungan batu pasir. Satu ronde berisi ${SPANS_PER_ROUND} bentang jembatan dan memakai ${GAME_ROUND_ENERGY_COST} Energi.`
+                : `Satu ronde memerlukan ${GAME_ROUND_ENERGY_COST} Energi, sedangkan Energimu saat ini ${energy}. Berlatih menulis di Papan Khat untuk mengisi ulang +15 Energi.`}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               {canPlay ? (
                 <button type="button" onClick={startRound} className="btn-terracotta">
                   Mulai Ronde
-                  <span className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 text-xs">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2.5 py-0.5 text-xs">
                     <Zap className="h-3 w-3" fill="currentColor" />−{GAME_ROUND_ENERGY_COST}
                   </span>
                 </button>
@@ -274,81 +518,46 @@ export default function GamePage() {
         )}
 
         {phase === "playing" && sentence && (
-          <div className="px-4 pb-7 pt-5 sm:px-8">
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-soft">
-              <span>
-                Bentang {spanIdx + 1} dari {spans.length}
-              </span>
-              <span className="text-ink">Arti: {sentence.meaning}</span>
-            </div>
+          <div className="px-4 pb-8 pt-5 sm:px-8">
+            <p className="text-center text-sm font-semibold text-lapis">
+              Arti kalimat:{" "}
+              <span className="font-bold text-ink">{sentence.meaning}</span>
+            </p>
 
-            {/* Slot jembatan (tap untuk mengembalikan kartu) */}
-            <div
-              dir="rtl"
-              aria-label="Slot jembatan"
-              className="mt-4 flex flex-wrap justify-center gap-2 rounded-2xl border border-brass/50 p-4"
-              style={{
-                background:
-                  "linear-gradient(180deg, #F6EBD3 0%, #F6EBD3 55%, #2A4A7C 55%, #122440 100%)",
-              }}
-            >
-              {slots.map((id, i) => {
-                const card = id === null ? null : cards.find((c) => c.id === id)!;
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => tapSlot(i)}
-                    disabled={!card || status === "right"}
-                    aria-label={card ? `Slot ${i + 1}: ${card.text}, ketuk untuk mengembalikan` : `Slot ${i + 1} kosong`}
-                    className={`flex min-h-14 min-w-16 items-center justify-center rounded-lg border-2 px-3 transition-all ${
-                      card
-                        ? status === "wrong"
-                          ? "border-terracotta bg-gradient-to-b from-[#F2D9C8] to-[#E3B79C] text-lapis-deep"
-                          : "border-[#B8925A] bg-gradient-to-b from-[#ECD3A6] to-[#D2AD72] text-lapis-deep shadow-[0_3px_0_#B8925A]"
-                        : "border-dashed border-brass bg-parchment/80"
-                    }`}
-                  >
-                    {card && (
+            {/* Baki Perkamen Pilihan Kartu Kata */}
+            <div className="mx-auto mt-4 max-w-2xl rounded-2xl border border-[#D4BF9B] bg-[#EFE3CC]/90 p-3 shadow-inner sm:p-4">
+              <div dir="rtl" className="flex flex-wrap justify-center gap-2.5">
+                {cards.map((c) => {
+                  const used = slots.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => tapCard(c.id)}
+                      disabled={used || status === "right"}
+                      className={`flex min-h-14 min-w-[5.25rem] items-center justify-center rounded-xl border px-4 py-1 transition-all sm:min-w-[6.5rem] ${
+                        used
+                          ? "border-[#D8C6A3]/60 bg-parchment/45 text-ink-soft/30 shadow-none"
+                          : "border-[#D8C6A3] bg-ivory text-lapis shadow-[0_3px_0_#C8B189] hover:-translate-y-0.5 hover:border-brass active:translate-y-0.5 active:shadow-none"
+                      }`}
+                    >
                       <span lang="ar" dir="rtl" className="text-2xl font-bold leading-loose">
-                        {card.text}
+                        {c.text}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Bank kartu kata */}
-            <div dir="rtl" className="mt-5 flex flex-wrap justify-center gap-2.5">
-              {cards.map((c) => {
-                const used = slots.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => tapCard(c.id)}
-                    disabled={used || status === "right"}
-                    className={`flex min-h-14 min-w-16 items-center justify-center rounded-xl border px-4 transition-all ${
-                      used
-                        ? "border-rule bg-parchment/40 text-ink-soft/30"
-                        : "border-rule bg-ivory text-lapis shadow-sm hover:-translate-y-0.5 hover:border-brass active:translate-y-0"
-                    }`}
-                  >
-                    <span lang="ar" dir="rtl" className="text-2xl font-bold leading-loose">
-                      {c.text}
-                    </span>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {status === "wrong" && (
               <div
                 role="alert"
-                className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-terracotta/50 bg-terracotta/10 px-4 py-3 text-terracotta-deep"
+                className="mx-auto mt-4 flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-xl border border-terracotta/50 bg-terracotta/10 px-4 py-3 text-terracotta-deep"
               >
-                <p className="text-sm font-bold">Susunannya belum tepat. Ketuk kata untuk menukarnya.</p>
+                <p className="text-sm font-bold">
+                  Susunan jembatan belum tepat. Ketuk kata di lengkungan untuk menukarnya.
+                </p>
                 <button type="button" onClick={resetSpan} className="btn-paper">
                   <RotateCcw className="h-4 w-4" />
                   Susun ulang
@@ -360,13 +569,13 @@ export default function GamePage() {
               <div
                 role="status"
                 aria-live="polite"
-                className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brass bg-lapis px-4 py-3 text-parchment"
+                className="mx-auto mt-5 flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-xl border border-brass bg-lapis px-5 py-3.5 text-parchment shadow-sm"
               >
-                <p className="flex items-center gap-2 font-bold">
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-brass text-lapis-deep">
+                <p className="flex items-center gap-2.5 font-bold">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brass text-lapis-deep">
                     <Check className="h-4 w-4" strokeWidth={2.8} />
                   </span>
-                  Bentang jembatan terpasang.
+                  Bentang jembatan terpasang sempurna.
                 </p>
                 <button type="button" onClick={advance} className="btn-terracotta !min-h-11 !px-5">
                   {isLast ? "Selesaikan Jembatan" : "Bentang Berikutnya"}
@@ -375,10 +584,30 @@ export default function GamePage() {
               </div>
             )}
 
+            {status !== "right" && (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleCheckBridge}
+                  disabled={!allFilled}
+                  className="btn-terracotta min-w-56"
+                >
+                  Periksa Jembatan
+                </button>
+
+                {hasAnyFilled && (
+                  <button type="button" onClick={resetSpan} className="btn-paper">
+                    <RotateCcw className="h-4 w-4" strokeWidth={1.9} />
+                    Ulang
+                  </button>
+                )}
+              </div>
+            )}
+
             {status === "idle" && (
-              <p className="mt-5 text-center text-xs text-ink-soft">
-                Ketuk kartu kata untuk menaruhnya di jembatan. Ketuk lagi di jembatan untuk
-                mengembalikannya.
+              <p className="mt-3 text-center text-xs text-ink-soft">
+                Ketuk kartu di baki untuk menaruhnya di lengkungan jembatan, lalu tekan{" "}
+                <strong className="font-semibold text-lapis">Periksa Jembatan</strong>.
               </p>
             )}
           </div>
@@ -386,15 +615,18 @@ export default function GamePage() {
 
         {phase === "done" && (
           <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
-            <h2 className="text-xl font-bold text-lapis sm:text-2xl">Jembatan selesai dibangun</h2>
+            <h2 className="text-xl font-bold text-lapis sm:text-2xl">
+              Jembatan selesai dibangun
+            </h2>
             <p className="mx-auto mt-2 max-w-[48ch] text-sm leading-relaxed text-ink-soft sm:text-base">
-              Kamu menyusun {spans.length} kalimat dengan benar. Energimu sekarang {energy}.
+              Kamu menyusun {spans.length} kalimat dengan benar. Energimu saat ini{" "}
+              <strong className="font-bold text-lapis">{energy}</strong>.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               {canPlay ? (
                 <button type="button" onClick={startRound} className="btn-terracotta">
                   Main Lagi
-                  <span className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 text-xs">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2.5 py-0.5 text-xs">
                     <Zap className="h-3 w-3" fill="currentColor" />−{GAME_ROUND_ENERGY_COST}
                   </span>
                 </button>

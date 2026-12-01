@@ -189,8 +189,8 @@ export default function AppShell({
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 border-b border-rule/70 bg-parchment/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+      <header className="sticky top-0 z-40 border-b border-rule bg-parchment/96 shadow-[0_4px_14px_-10px_rgb(27_53_92/0.25)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-8 sm:py-3">
           <div className="flex items-center gap-2.5">
             {/* Tombol ikon titik tiga / toggle sidebar di pojok kiri atas (desktop) */}
             <button
@@ -200,7 +200,7 @@ export default function AppShell({
               aria-expanded={sidebarOpen}
               aria-label={sidebarOpen ? "Sembunyikan menu samping" : "Tampilkan menu samping"}
               title={sidebarOpen ? "Sembunyikan menu" : "Tampilkan menu"}
-              className="hidden h-11 w-11 place-items-center rounded-xl border border-rule bg-ivory/80 text-lapis shadow-sm transition-colors hover:border-brass hover:bg-ivory md:grid"
+              className="hidden h-11 w-11 place-items-center rounded-xl border border-rule bg-ivory text-lapis shadow-sm transition-colors hover:border-brass hover:bg-parchment-deep/40 md:grid"
             >
               <MoreVertical className="h-5 w-5" strokeWidth={1.9} />
             </button>
@@ -226,7 +226,7 @@ export default function AppShell({
         </div>
       </header>
 
-      <div className="relative mx-auto max-w-5xl px-5 pb-32 pt-8 sm:px-8 md:pb-16 md:pt-12">
+      <main className="relative z-0 mx-auto max-w-5xl px-4 pb-32 pt-5 sm:px-8 md:pb-14 md:pt-7">
         {children}
 
         {/* Tautan kecil Halaman Depan di bagian paling bawah (layar HP) */}
@@ -239,7 +239,7 @@ export default function AppShell({
             Halaman Depan
           </Link>
         </div>
-      </div>
+      </main>
 
       {/* Bottom Navigation Bar (HP) */}
       <nav
