@@ -174,7 +174,7 @@ input {
   box-shadow: var(--shadow-paper);
 }
 
-/* Entrance tunggal & halus */
+/* Entrance tunggal & halus (hanya satu momen: hero + panel) */
 @keyframes rise {
   from {
     opacity: 0;
@@ -189,53 +189,11 @@ input {
   animation: rise 0.9s var(--ease-out-expo) both;
 }
 
-@keyframes scroll-cue {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.55;
-  }
-  50% {
-    transform: translateY(6px);
-    opacity: 1;
-  }
-}
-.animate-scroll-cue {
-  animation: scroll-cue 2.2s ease-in-out infinite;
-}
-
-@keyframes overlay-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes brass-sweep {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-.animate-overlay-in {
-  animation: overlay-in 0.28s var(--ease-out-expo) both;
-}
-.animate-brass-sweep {
-  transform-origin: left center;
-  animation: brass-sweep 0.8s var(--ease-out-expo) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .rise,
-  .animate-scroll-cue,
-  .animate-overlay-in,
-  .animate-brass-sweep {
+  .rise {
     animation: none;
   }
   .btn-terracotta,
