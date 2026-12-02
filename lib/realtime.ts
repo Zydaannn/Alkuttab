@@ -104,6 +104,10 @@ export function getKhatPredikatReward(
   return 0;
 }
 
+export type GameRoomStatus = "waiting" | "playing" | "break" | "final";
+
+export type RoundDurationSec = 60 | 90 | 120;
+
 export interface RoomPlayer {
   studentId: string;
   name: string;
@@ -112,15 +116,113 @@ export interface RoomPlayer {
   joinedAt: number;
 }
 
+export interface RoomBonusNotice {
+  id: number;
+  team: TeamId;
+  amount: number;
+  at: number;
+}
+
 export interface GameRoom {
   code: string;
-  status: "waiting" | "playing" | "finished";
+  status: GameRoomStatus;
   round: number;
+  roundDurationSec: RoundDurationSec;
+  roundEndsAt: number | null;
   targetSpans: number;
   createdAt: number;
   startedAt?: number | null;
   teams: Record<TeamId, { score: number }>;
+  teamBonus: Record<TeamId, number>;
+  lastBonusNotice?: RoomBonusNotice | null;
   players?: Record<string, RoomPlayer>;
+}
+
+export interface TeamStanding {
+  team: TeamMeta;
+  rank: number;
+  members: RoomPlayer[];
+  memberCount: number;
+  totalSpans: number;
+  averageScore: number;
+  bonusPoints: number;
+  finalScore: number;
+  topContributorIds: string[];
+}
+
+/** Memformat skor desimal 2 angka dengan koma khas Indonesia (mis. "5,40"). */
+export function formatScoreId(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return safe.toFixed(2).replace(".", ",");
+}
+
+/**
+ * Menghitung klasemen adil 4 tim:
+ * - rataRata = totalBentangSiswa / jumlahAnggotaTim (0 bila anggota 0)
+ * - skorAkhir = rataRata + poinBonusGuru
+ * - Urutkan berdasarkan skorAkhir tertinggi; jika seri, totalBentangSiswa lebih besar.
+ */
+export function computeTeamStandings(room: GameRoom): TeamStanding[] {
+  const playersList = Object.values(room.players ?? {});
+  const membersByTeam: Record<TeamId, RoomPlayer[]> = {
+    lapis: [],
+    terakota: [],
+    emas: [],
+    plum: [],
+  };
+
+  for (const player of playersList) {
+    if (player?.team && membersByTeam[player.team]) {
+      membersByTeam[player.team].push({
+        ...player,
+        points: typeof player.points === "number" ? player.points : 0,
+      });
+    }
+  }
+
+  const rawList: Omit<TeamStanding, "rank">[] = TEAMS.map((team) => {
+    const members = [...membersByTeam[team.id]].sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      return a.name.localeCompare(b.name, "id");
+    });
+
+    const memberCount = members.length;
+    const sumMemberPoints = members.reduce((sum, m) => sum + m.points, 0);
+    const totalSpans = Math.max(sumMemberPoints, Number(room.teams[team.id]?.score ?? 0));
+    const averageScore = memberCount > 0 ? totalSpans / memberCount : 0;
+    const bonusPoints = Number(room.teamBonus?.[team.id] ?? 0);
+    const finalScore = averageScore + bonusPoints;
+
+    const topPts = members.length > 0 ? members[0].points : 0;
+    const topContributorIds =
+      topPts > 0
+        ? members.filter((m) => m.points === topPts).map((m) => m.studentId)
+        : [];
+
+    return {
+      team,
+      members,
+      memberCount,
+      totalSpans,
+      averageScore,
+      bonusPoints,
+      finalScore,
+      topContributorIds,
+    };
+  });
+
+  rawList.sort((a, b) => {
+    const diffScore = b.finalScore - a.finalScore;
+    if (Math.abs(diffScore) > 1e-9) return diffScore;
+    if (b.totalSpans !== a.totalSpans) return b.totalSpans - a.totalSpans;
+    if (b.bonusPoints !== a.bonusPoints) return b.bonusPoints - a.bonusPoints;
+    return 0;
+  });
+
+  return rawList.map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1,
+  }));
 }
 
 function getActiveTotalQuestions(): number {
@@ -477,6 +579,17 @@ export function generateRoomCode(): string {
   return code;
 }
 
+function normalizeDuration(raw: unknown): RoundDurationSec {
+  if (raw === 60 || raw === 90 || raw === 120) return raw;
+  return 90;
+}
+
+function normalizeStatus(raw: unknown): GameRoomStatus {
+  if (raw === "playing" || raw === "break" || raw === "final") return raw;
+  if (raw === "finished") return "final";
+  return "waiting";
+}
+
 function normalizeRoom(code: string, raw: Partial<GameRoom>): GameRoom {
   const teams: Record<TeamId, { score: number }> = {
     lapis: { score: Number(raw.teams?.lapis?.score ?? 0) },
@@ -484,21 +597,75 @@ function normalizeRoom(code: string, raw: Partial<GameRoom>): GameRoom {
     emas: { score: Number(raw.teams?.emas?.score ?? 0) },
     plum: { score: Number(raw.teams?.plum?.score ?? 0) },
   };
+  const teamBonus: Record<TeamId, number> = {
+    lapis: Number(raw.teamBonus?.lapis ?? 0),
+    terakota: Number(raw.teamBonus?.terakota ?? 0),
+    emas: Number(raw.teamBonus?.emas ?? 0),
+    plum: Number(raw.teamBonus?.plum ?? 0),
+  };
+  const rawNotice = raw.lastBonusNotice;
+  const lastBonusNotice: RoomBonusNotice | null =
+    rawNotice &&
+    typeof rawNotice.id === "number" &&
+    typeof rawNotice.amount === "number" &&
+    rawNotice.team &&
+    TEAM_MAP[rawNotice.team]
+      ? {
+          id: rawNotice.id,
+          team: rawNotice.team,
+          amount: rawNotice.amount,
+          at: typeof rawNotice.at === "number" ? rawNotice.at : rawNotice.id,
+        }
+      : null;
+
   return {
     code: raw.code || code,
-    status:
-      raw.status === "playing" || raw.status === "finished" ? raw.status : "waiting",
-    round: typeof raw.round === "number" ? raw.round : 1,
-    targetSpans: typeof raw.targetSpans === "number" ? raw.targetSpans : 12,
+    status: normalizeStatus(raw.status),
+    round: typeof raw.round === "number" && raw.round >= 1 ? raw.round : 1,
+    roundDurationSec: normalizeDuration(raw.roundDurationSec),
+    roundEndsAt: typeof raw.roundEndsAt === "number" ? raw.roundEndsAt : null,
+    targetSpans: typeof raw.targetSpans === "number" ? raw.targetSpans : 10,
     createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
     startedAt: raw.startedAt ?? null,
     teams,
+    teamBonus,
+    lastBonusNotice,
     players: raw.players ?? {},
   };
 }
 
+/**
+ * Berlangganan `.info/serverTimeOffset` Firebase agar hitung mundur ronde serentak
+ * antara layar guru dan seluruh HP siswa tanpa terpengaruh selisih jam perangkat.
+ */
+export function subscribeServerTimeOffset(
+  onOffset: (offsetMs: number) => void
+): () => void {
+  const db = getRealtimeDb();
+  if (!db) {
+    onOffset(0);
+    return () => {};
+  }
+
+  try {
+    return onValue(
+      ref(db, ".info/serverTimeOffset"),
+      (snapshot) => {
+        const val = snapshot.val();
+        onOffset(typeof val === "number" && Number.isFinite(val) ? val : 0);
+      },
+      () => {
+        onOffset(0);
+      }
+    );
+  } catch {
+    onOffset(0);
+    return () => {};
+  }
+}
+
 export async function createGameRoom(
-  targetSpans = 12
+  targetSpans = 10
 ): Promise<GameRoom | null> {
   const db = getRealtimeDb();
   if (!db) return null;
@@ -514,6 +681,8 @@ export async function createGameRoom(
         code,
         status: "waiting",
         round: 1,
+        roundDurationSec: 90,
+        roundEndsAt: null,
         targetSpans,
         createdAt: Date.now(),
         startedAt: null,
@@ -523,6 +692,13 @@ export async function createGameRoom(
           emas: { score: 0 },
           plum: { score: 0 },
         },
+        teamBonus: {
+          lapis: 0,
+          terakota: 0,
+          emas: 0,
+          plum: 0,
+        },
+        lastBonusNotice: null,
       };
       await set(roomRef, room);
       return room;
@@ -666,27 +842,114 @@ export async function joinGameRoom(
   }
 }
 
-export async function setGameRoomStatus(
+/** Memulai ronde (dari waiting -> Ronde 1, atau dari break -> Ronde berikutnya) dengan timer tersinkronisasi server. */
+export async function startGameRoomRound(
   code: string,
-  status: "waiting" | "playing" | "finished"
+  options: {
+    round: number;
+    durationSec: RoundDurationSec;
+    serverTimeOffsetMs: number;
+  }
 ): Promise<boolean> {
   const db = getRealtimeDb();
   const cleanCode = code.trim().toUpperCase();
   if (!db || !cleanCode) return false;
 
+  const nowServer = Date.now() + options.serverTimeOffsetMs;
+  const roundEndsAt = nowServer + options.durationSec * 1000;
+
   try {
-    const updates: Record<string, unknown> = { status };
-    if (status === "playing") {
-      updates.startedAt = Date.now();
-    }
-    await update(ref(db, `rooms/${cleanCode}`), updates);
+    await update(ref(db, `rooms/${cleanCode}`), {
+      status: "playing",
+      round: Math.max(1, options.round),
+      roundDurationSec: options.durationSec,
+      startedAt: nowServer,
+      roundEndsAt,
+    });
     return true;
   } catch {
     return false;
   }
 }
 
-export async function resetGameRoomRound(
+/**
+ * Mengalihkan ronde yang sedang berjalan ke fase `break` (Jeda Antar-Ronde) secara atomik.
+ * Memeriksa kesesuaian `expectedRound` agar timer otomatis dan tombol manual tidak saling menimpa.
+ */
+export async function enterGameRoomBreak(
+  code: string,
+  expectedRound?: number
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  const cleanCode = code.trim().toUpperCase();
+  if (!db || !cleanCode) return false;
+
+  try {
+    const res = await runTransaction(ref(db, `rooms/${cleanCode}`), (current) => {
+      if (!current || typeof current !== "object") return current;
+      const roomObj = current as Partial<GameRoom>;
+      if (roomObj.status !== "playing") return undefined;
+      if (typeof expectedRound === "number" && roomObj.round !== expectedRound) {
+        return undefined;
+      }
+      return {
+        ...roomObj,
+        status: "break",
+        roundEndsAt: null,
+      };
+    });
+    return res.committed;
+  } catch {
+    return false;
+  }
+}
+
+/** Mengakhiri pertandingan ke panggung Juara Final (`status = "final"`). */
+export async function finalizeGameRoom(code: string): Promise<boolean> {
+  const db = getRealtimeDb();
+  const cleanCode = code.trim().toUpperCase();
+  if (!db || !cleanCode) return false;
+
+  try {
+    await update(ref(db, `rooms/${cleanCode}`), {
+      status: "final",
+      roundEndsAt: null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Memberikan poin bonus guru (+1 atau +2) kepada satu tim secara atomik beserta spanduk notifikasi. */
+export async function grantTeamBonusInRoom(
+  code: string,
+  team: TeamId,
+  amount: 1 | 2
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  const cleanCode = code.trim().toUpperCase();
+  if (!db || !cleanCode || (amount !== 1 && amount !== 2)) return false;
+
+  const now = Date.now();
+  try {
+    await update(ref(db, `rooms/${cleanCode}`), {
+      [`teamBonus/${team}`]: increment(amount),
+      lastBonusNotice: {
+        id: now,
+        team,
+        amount,
+        at: now,
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Mereset seluruh pertandingan ke kondisi awal (`waiting`, Ronde 1, skor/bonus/poin siswa = 0) sambil mempertahankan anggota tim. */
+export async function resetGameRoomMatch(
   code: string,
   currentRoom: GameRoom
 ): Promise<boolean> {
@@ -697,12 +960,18 @@ export async function resetGameRoomRound(
   try {
     const updates: Record<string, unknown> = {
       status: "waiting",
-      round: (currentRoom.round || 1) + 1,
+      round: 1,
       startedAt: null,
+      roundEndsAt: null,
+      lastBonusNotice: null,
       "teams/lapis/score": 0,
       "teams/terakota/score": 0,
       "teams/emas/score": 0,
       "teams/plum/score": 0,
+      "teamBonus/lapis": 0,
+      "teamBonus/terakota": 0,
+      "teamBonus/emas": 0,
+      "teamBonus/plum": 0,
     };
 
     for (const playerId of Object.keys(currentRoom.players ?? {})) {
