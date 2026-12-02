@@ -9,6 +9,64 @@ export interface JisrSentence {
   patternLabel: string;
 }
 
+export interface JisrPatternGuidance {
+  instruction: string;
+  tone: "lapis" | "brass" | "plum";
+}
+
+const QUESTION_STARTERS = new Set([
+  "مَا",
+  "كَمْ",
+  "مَتَى",
+  "أَيْنَ",
+  "ما",
+  "كم",
+  "متى",
+  "أين",
+]);
+
+/**
+ * Menghasilkan petunjuk pola yang tegas agar siswa tidak bingung memilih
+ * antara susunan Jumlah Fi'liyah, Jumlah Ismiyah, Kalimat Tanya, atau awalan Huruf Penegas/Syarat.
+ */
+export function getSentencePatternGuidance(sentence: JisrSentence): JisrPatternGuidance {
+  const firstWord = sentence.words[0] ?? "";
+  const label = sentence.patternLabel;
+
+  if (
+    QUESTION_STARTERS.has(firstWord) ||
+    label.includes("Istifham") ||
+    label.includes("Tanya")
+  ) {
+    return {
+      instruction: `Susun sebagai Kalimat Tanya (Awali dengan Kata Tanya ${firstWord || "Istifham"})`,
+      tone: "plum",
+    };
+  }
+  if (firstWord === "إِنَّ" || label.includes("Taukid")) {
+    return {
+      instruction: "Awali dengan Huruf Penegas (إِنَّ)",
+      tone: "plum",
+    };
+  }
+  if (firstWord === "لَوْ" || firstWord === "إِذَا" || label.includes("Syarat")) {
+    return {
+      instruction: `Awali dengan Huruf Syarat (${firstWord || "لَوْ"})`,
+      tone: "plum",
+    };
+  }
+  if (label.includes("Mubtada'") || label.includes("Jumlah Ismiyah")) {
+    return {
+      instruction: "Susun sebagai Jumlah Ismiyah (Awali dengan Subjek / Kata Benda)",
+      tone: "brass",
+    };
+  }
+  return {
+    instruction: "Susun sebagai Jumlah Fi'liyah (Awali dengan Kata Kerja)",
+    tone: "lapis",
+  };
+}
+
 const SEEN_STORAGE_KEY = "alkuttab_jisr_seen_ids";
 
 /**
@@ -183,9 +241,9 @@ export const JISR_SENTENCES: JisrSentence[] = [
   },
   {
     id: "jisr-21",
-    words: ["السَّاعَةُ", "الْآنَ", "السَّابِعَةُ"],
-    arabic: "السَّاعَةُ الْآنَ السَّابِعَةُ",
-    translation: "Sekarang pukul tujuh.",
+    words: ["السَّاعَةُ", "السَّابِعَةُ", "صَبَاحًا"],
+    arabic: "السَّاعَةُ السَّابِعَةُ صَبَاحًا",
+    translation: "Pukul tujuh pagi.",
     tier: 1,
     patternLabel: "Jumlah Ismiyah + Waktu",
   },

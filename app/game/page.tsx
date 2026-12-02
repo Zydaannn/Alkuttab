@@ -8,6 +8,7 @@ import {
   Award,
   Check,
   Clock,
+  Compass,
   Crown,
   LogOut,
   PauseCircle,
@@ -27,6 +28,7 @@ import GuideModal from "@/components/GuideModal";
 import {
   drawNonRepeatingSentences,
   getSeenJisrCount,
+  getSentencePatternGuidance,
   JISR_SENTENCES,
   type JisrSentence,
 } from "@/data/jisr-sentences";
@@ -136,9 +138,11 @@ function writeStoredRoundTicket(ticketKey: string, solvedCount: number): void {
 function BridgeArchitectureScene({
   built,
   total,
+  compactTop = false,
 }: {
   built: number;
   total: number;
+  compactTop?: boolean;
 }) {
   const safeTotal = Math.max(1, total);
   const safeBuilt = Math.max(0, Math.min(built, safeTotal));
@@ -160,10 +164,10 @@ function BridgeArchitectureScene({
 
   return (
     <svg
-      viewBox="0 0 900 320"
+      viewBox={compactTop ? "0 34 900 286" : "0 0 900 320"}
       role="img"
       aria-label={`Jembatan batu pasir melengkung: ${safeBuilt} dari ${safeTotal} bentang selesai`}
-      className="h-auto w-full select-none"
+      className="block h-auto w-full select-none"
       preserveAspectRatio="xMidYMax slice"
     >
       <defs>
@@ -901,17 +905,13 @@ export default function GamePage() {
   const allFilled = slots.length > 0 && slots.every((s) => s !== null);
   const hasAnyFilled = slots.some((s) => s !== null);
   const penaltySeconds = Math.ceil(penaltyMsLeft / 1000);
-
-  const getKeystoneArchStyle = (idx: number, totalSlots: number) => {
-    if (totalSlots < 2 || totalSlots > 4) return undefined;
-    const mid = (totalSlots - 1) / 2;
-    const offset = idx - mid;
-    const rotateDeg = offset * -3.5;
-    const dropPx = Math.abs(offset) * Math.abs(offset) * 5;
-    return {
-      ["--arch-transform" as string]: `translateY(${dropPx}px) rotate(${rotateDeg}deg)`,
-    };
-  };
+  const patternGuidance = sentence ? getSentencePatternGuidance(sentence) : null;
+  const guidanceToneCls =
+    patternGuidance?.tone === "plum"
+      ? "border-plum/35 bg-plum/10 text-plum"
+      : patternGuidance?.tone === "brass"
+        ? "border-brass/65 bg-brass/18 text-lapis-deep"
+        : "border-lapis/30 bg-lapis/10 text-lapis";
 
   const showSoloGameplay = !inClassLobby;
   const showClassGameplay = isClassPlaying && hasPaidCurrentRound && !isTimeUp;
@@ -1136,90 +1136,122 @@ export default function GamePage() {
           </div>
         )}
 
-        {/* Panggung Arsitektur Jembatan Batu Pasir + Overlay Slot Batu Kunci */}
+        {/* Panggung Arsitektur Jembatan Batu Pasir + Dek Slot Batu Kunci Responsif */}
         {(!inClassLobby ||
           !room ||
           !myTeamMeta ||
           room.status === "waiting" ||
           room.status === "playing") && (
-          <div className="relative bg-[#FAF5EB]">
+          <div className="flex flex-col bg-[#FAF5EB]">
+            {showInteractiveBridge && sentence && patternGuidance && (
+              <div className="flex flex-col items-center px-3 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-5">
+                {/* Petunjuk Pola Kalimat (Solusi Ambigu Fi'liyah vs Ismiyah / Taukid / Syarat) */}
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <span
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-bold leading-snug sm:text-sm ${guidanceToneCls}`}
+                  >
+                    <Compass className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                    <span>{patternGuidance.instruction}</span>
+                  </span>
+
+                  {/* Panduan Makna Indonesia tepat di atas slot jawaban */}
+                  <p className="max-w-[52ch] text-sm font-semibold text-lapis sm:text-base">
+                    Arti kalimat:{" "}
+                    <span className="font-bold text-ink">{sentence.translation}</span>
+                  </p>
+                </div>
+
+                {/* Baris Slot Susunan Kata (RTL, terpusat rapi tepat di atas dek jembatan) */}
+                <div className="mt-3.5 w-full max-w-2xl rounded-2xl border border-brass/55 bg-[#F4E9D4]/90 px-2.5 py-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.75),0_6px_14px_-10px_rgb(27_53_92/0.3)] sm:px-4 sm:py-3.5">
+                  <p className="mb-2 text-center text-[0.7rem] font-semibold text-brass-deep">
+                    Susun kata dari kanan ke kiri (mulai dari nomor 1)
+                  </p>
+                  <div
+                    dir="rtl"
+                    aria-label="Slot batu kunci jembatan"
+                    className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5"
+                  >
+                    {slots.map((id, i) => {
+                      const card = id === null ? null : cards.find((c) => c.id === id)!;
+                      const compactSlot = slots.length >= 5;
+
+                      let tileCls =
+                        "border-2 border-dashed border-brass/80 bg-gradient-to-b from-[#FAF2E2] to-[#E9D7B7] text-brass-deep shadow-[inset_0_2px_5px_rgb(143_106_31/0.18)]";
+                      if (card) {
+                        if (status === "right") {
+                          tileCls =
+                            "border-2 border-brass bg-lapis text-parchment shadow-[0_0_0_2px_#C9963B,0_6px_12px_rgb(27_53_92/0.3)]";
+                        } else if (status === "wrong") {
+                          tileCls =
+                            "border-2 border-terracotta bg-[#FDF1EC] text-terracotta-deep shadow-[0_0_0_2px_rgb(216_99_60/0.3),0_4px_10px_rgb(27_53_92/0.18)]";
+                        } else {
+                          tileCls =
+                            "border-2 border-[#BFA374] bg-ivory text-lapis shadow-[0_3px_0_#C8B189,0_4px_10px_rgb(27_53_92/0.16)] hover:-translate-y-0.5";
+                        }
+                      }
+
+                      const badgeCls =
+                        card && status === "right"
+                          ? "bg-brass text-lapis-deep"
+                          : card && status === "wrong"
+                            ? "bg-terracotta text-ivory"
+                            : card
+                              ? "bg-lapis text-parchment"
+                              : "bg-brass/25 text-brass-deep";
+
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => tapSlot(i)}
+                          disabled={!card || status === "right" || isTimeUp}
+                          aria-label={
+                            card
+                              ? `Slot ${i + 1}: ${card.text}, ketuk untuk mengembalikan`
+                              : `Slot ${i + 1} kosong`
+                          }
+                          className={`relative flex min-h-[4.75rem] items-center justify-center rounded-xl pb-1.5 pt-4 transition-all ${
+                            compactSlot
+                              ? "min-w-[4.5rem] px-3 sm:min-w-[5.25rem] sm:px-3.5"
+                              : "min-w-[5rem] px-3.5 sm:min-w-[6.25rem] sm:px-4"
+                          } ${tileCls}`}
+                        >
+                          <span
+                            aria-hidden
+                            dir="ltr"
+                            className={`absolute right-1.5 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.62rem] font-extrabold leading-none tabular-nums ${badgeCls}`}
+                          >
+                            {i + 1}
+                          </span>
+                          {card ? (
+                            <span
+                              lang="ar"
+                              dir="rtl"
+                              className="text-2xl font-bold leading-loose"
+                            >
+                              {card.text}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold text-brass-deep/75">
+                              Kata {i + 1}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Ilustrasi Jembatan Batu Pasir sebagai Penyangga Bawah yang Proporsional */}
             <BridgeArchitectureScene
               built={
                 inClassLobby && room?.status !== "playing" ? 0 : bridgeBuilt
               }
               total={bridgeTotal}
+              compactTop={showInteractiveBridge}
             />
-
-            {showInteractiveBridge && sentence && (
-              <div
-                className={`pointer-events-none inset-x-0 flex flex-col items-center justify-start px-3 pb-3 sm:absolute sm:pb-0 ${
-                  slots.length >= 5 ? "pt-2 sm:top-[6%] sm:pt-0" : "pt-2 sm:top-[12%] sm:pt-0"
-                }`}
-              >
-                <div
-                  dir="rtl"
-                  aria-label="Slot batu kunci jembatan"
-                  className={`pointer-events-auto flex flex-wrap items-center justify-center ${
-                    slots.length >= 5 ? "gap-1.5 sm:gap-2" : "gap-2 sm:gap-3"
-                  }`}
-                >
-                  {slots.map((id, i) => {
-                    const card = id === null ? null : cards.find((c) => c.id === id)!;
-                    const archStyle = getKeystoneArchStyle(i, slots.length);
-                    const compactSlot = slots.length >= 5;
-
-                    let tileCls =
-                      "border-2 border-brass bg-gradient-to-b from-[#EDE0C4] to-[#D7BA8B] shadow-[inset_0_2px_6px_rgb(143_106_31/0.35),0_4px_10px_rgb(27_53_92/0.2)]";
-                    if (card) {
-                      if (status === "right") {
-                        tileCls =
-                          "border-2 border-brass bg-lapis text-parchment shadow-[0_0_0_3px_#C9963B,0_6px_14px_rgb(27_53_92/0.35)]";
-                      } else if (status === "wrong") {
-                        tileCls =
-                          "border-2 border-terracotta bg-[#FDF1EC] text-terracotta-deep shadow-[0_0_0_3px_rgb(216_99_60/0.35),0_4px_10px_rgb(27_53_92/0.2)]";
-                      } else {
-                        tileCls =
-                          "border-2 border-[#BFA374] bg-ivory text-lapis shadow-[0_0_0_3px_#DFC79E,0_4px_12px_rgb(27_53_92/0.24)] hover:-translate-y-0.5";
-                      }
-                    }
-
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => tapSlot(i)}
-                        disabled={!card || status === "right" || isTimeUp}
-                        style={archStyle}
-                        aria-label={
-                          card
-                            ? `Slot ${i + 1}: ${card.text}, ketuk untuk mengembalikan`
-                            : `Slot ${i + 1} kosong`
-                        }
-                        className={`flex items-center justify-center rounded-xl py-1 transition-all ${
-                          compactSlot
-                            ? "min-h-12 min-w-[4.5rem] px-2.5 sm:min-h-14 sm:min-w-[5.5rem] sm:px-3"
-                            : "min-h-14 min-w-[5.25rem] px-3.5 sm:min-h-[4rem] sm:min-w-[6.75rem] sm:px-4"
-                        } ${archStyle ? "sm:[transform:var(--arch-transform)]" : ""} ${tileCls}`}
-                      >
-                        {card ? (
-                          <span
-                            lang="ar"
-                            dir="rtl"
-                            className={`font-bold leading-loose ${
-                              compactSlot ? "text-2xl" : "text-2xl sm:text-[1.7rem]"
-                            }`}
-                          >
-                            {card.text}
-                          </span>
-                        ) : (
-                          <span className="h-2 w-2 rounded-full bg-brass/55" aria-hidden />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -1687,14 +1719,9 @@ export default function GamePage() {
 
         {/* ── INTERAKSI PENYUSUNAN KALIMAT (UJI MANDIRI 7 KALIMAT & TANTANGAN KELAS 10 KALIMAT) ── */}
         {showInteractiveBridge && sentence && (
-          <div className="px-4 pb-8 pt-5 sm:px-8">
-            <p className="text-center text-sm font-semibold text-lapis sm:text-base">
-              Arti kalimat:{" "}
-              <span className="font-bold text-ink">{sentence.translation}</span>
-            </p>
-
+          <div className="px-4 pb-8 pt-4 sm:px-8">
             {/* Baki Perkamen Pilihan Kartu Kata */}
-            <div className="mx-auto mt-4 max-w-2xl rounded-2xl border border-[#D4BF9B] bg-[#EFE3CC]/90 p-3 shadow-inner sm:p-4">
+            <div className="mx-auto max-w-2xl rounded-2xl border border-[#D4BF9B] bg-[#EFE3CC]/90 p-3 shadow-inner sm:p-4">
               <div dir="rtl" className="flex flex-wrap justify-center gap-2.5">
                 {cards.map((c) => {
                   const used = slots.includes(c.id);
@@ -1726,7 +1753,7 @@ export default function GamePage() {
               >
                 <div>
                   <p className="text-sm font-bold">
-                    Susunan jembatan belum tepat. Ketuk kata di lengkungan untuk menukarnya.
+                    Susunan jembatan belum tepat. Ketuk kata di kotak susunan untuk menukarnya.
                   </p>
                   {penaltyMsLeft > 0 && (
                     <p className="mt-0.5 text-xs font-semibold tabular-nums">
@@ -1801,7 +1828,7 @@ export default function GamePage() {
 
             {status === "idle" && (
               <p className="mt-3 text-center text-xs text-ink-soft">
-                Ketuk kartu di baki untuk menaruhnya di lengkungan jembatan, lalu tekan{" "}
+                Ketuk kartu di baki untuk menaruhnya di kotak susunan, lalu tekan{" "}
                 <strong className="font-semibold text-lapis">Periksa Jembatan</strong>.
               </p>
             )}
