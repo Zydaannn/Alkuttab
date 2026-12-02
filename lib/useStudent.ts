@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { syncStudentToFirebase } from "./realtime";
+import { subscribeStudentBonusEnergy, syncStudentToFirebase } from "./realtime";
 import {
+  applyRemoteBonusEnergy,
   getStudentProfile,
   STUDENT_UPDATED_EVENT,
   type StudentProfile,
@@ -11,10 +12,45 @@ import {
 let lastPresenceSyncAt = 0;
 const PRESENCE_SYNC_INTERVAL_MS = 45_000;
 
+// Langganan tunggal per studentId agar beberapa komponen yang memakai useStudent()
+// tidak memasang listener bonusEnergyTotal ganda di Firebase.
+let activeBonusStudentId: string | null = null;
+let activeBonusRefCount = 0;
+let activeBonusUnsub: (() => void) | null = null;
+
+function retainBonusSubscription(studentId: string): () => void {
+  if (activeBonusStudentId !== studentId) {
+    activeBonusUnsub?.();
+    activeBonusUnsub = null;
+    activeBonusStudentId = studentId;
+    activeBonusRefCount = 0;
+  }
+
+  activeBonusRefCount += 1;
+  if (!activeBonusUnsub) {
+    activeBonusUnsub = subscribeStudentBonusEnergy(studentId, (remoteTotal) => {
+      applyRemoteBonusEnergy(remoteTotal);
+    });
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (activeBonusStudentId !== studentId) return;
+    activeBonusRefCount = Math.max(0, activeBonusRefCount - 1);
+    if (activeBonusRefCount === 0) {
+      activeBonusUnsub?.();
+      activeBonusUnsub = null;
+      activeBonusStudentId = null;
+    }
+  };
+}
+
 /**
  * Profil siswa dari localStorage (null saat belum ada; `loaded` setelah mount).
- * Otomatis tersinkronisasi saat Energi atau profil berubah, serta mengirim
- * kehadiran siswa ke Firebase secara berkala agar Pantauan Live tetap aktual.
+ * Otomatis tersinkronisasi saat Energi atau profil berubah, mengirim kehadiran
+ * siswa ke Firebase secara berkala, serta memantau bonus Energi dari guru secara realtime.
  */
 export function useStudent() {
   const [student, setStudent] = useState<StudentProfile | null>(null);
@@ -40,6 +76,12 @@ export function useStudent() {
       window.removeEventListener("storage", sync);
     };
   }, []);
+
+  const studentId = student?.studentId;
+  useEffect(() => {
+    if (!studentId) return;
+    return retainBonusSubscription(studentId);
+  }, [studentId]);
 
   return { student, loaded };
 }

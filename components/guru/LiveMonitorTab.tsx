@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, PenLine, Radio, Users, Zap } from "lucide-react";
-import type { RemoteStudentRecord } from "@/lib/realtime";
+import { Award, Check, PenLine, Plus, Radio, Users, X, Zap } from "lucide-react";
+import {
+  grantBonusEnergyToAllStudents,
+  grantBonusEnergyToStudent,
+  type RemoteStudentRecord,
+} from "@/lib/realtime";
 
 interface Props {
   students: RemoteStudentRecord[];
@@ -30,11 +34,56 @@ function formatLastActive(ts: number, now: number): {
 
 export default function LiveMonitorTab({ students, submissionCount }: Props) {
   const [now, setNow] = useState(() => Date.now());
+  const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
+  const [recentBoostedId, setRecentBoostedId] = useState<string | null>(null);
+  const [classConfirmOpen, setClassConfirmOpen] = useState(false);
+  const [classBoosting, setClassBoosting] = useState(false);
+  const [boostNotice, setBoostNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(id);
   }, []);
+
+  const handleGrantStudent = async (student: RemoteStudentRecord) => {
+    if (busyStudentId || classBoosting) return;
+    setBusyStudentId(student.studentId);
+    setBoostNotice(null);
+    try {
+      const ok = await grantBonusEnergyToStudent(student.studentId, 5);
+      if (ok) {
+        setRecentBoostedId(student.studentId);
+        setBoostNotice(`+5 Energi dikirim ke HP ${student.name}.`);
+        window.setTimeout(() => {
+          setRecentBoostedId((cur) => (cur === student.studentId ? null : cur));
+        }, 2000);
+      } else {
+        setBoostNotice("Gagal mengirim bonus Energi. Periksa koneksi internet.");
+      }
+    } finally {
+      setBusyStudentId(null);
+    }
+  };
+
+  const handleGrantClass = async () => {
+    if (classBoosting || students.length === 0) return;
+    setClassBoosting(true);
+    setBoostNotice(null);
+    try {
+      const ok = await grantBonusEnergyToAllStudents(
+        students.map((s) => s.studentId),
+        10
+      );
+      setClassConfirmOpen(false);
+      setBoostNotice(
+        ok
+          ? `+10 Energi berhasil dikirim ke seluruh ${students.length} siswa terdaftar.`
+          : "Gagal mengisi ulang Energi kelas. Periksa koneksi internet."
+      );
+    } finally {
+      setClassBoosting(false);
+    }
+  };
 
   const activeCount = students.filter(
     (s) => s.lastActive > 0 && now - s.lastActive <= ACTIVE_WINDOW_MS
@@ -92,6 +141,50 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
         </div>
       </div>
 
+      {students.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule bg-parchment/60 px-4 py-3">
+          <div>
+            <p className="text-xs font-bold text-lapis sm:text-sm">
+              Cadangan Energi Kelas
+            </p>
+            <p className="text-xs text-ink-soft">
+              Tambahkan Energi darurat ke satu siswa (+5) atau seluruh kelas (+10) bila
+              diperlukan di tengah pelajaran.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={classBoosting}
+            onClick={() => setClassConfirmOpen(true)}
+            className="btn-terracotta !min-h-10 shrink-0 !px-4 text-xs sm:text-sm"
+          >
+            <Zap className="h-4 w-4" fill="currentColor" strokeWidth={2} />
+            Isi Ulang Kelas (+10 Energi)
+          </button>
+        </div>
+      )}
+
+      {boostNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-xl border border-brass bg-lapis px-4 py-2.5 text-xs font-semibold text-parchment shadow-xs sm:text-sm"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0 text-brass" strokeWidth={2.5} />
+            {boostNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBoostNotice(null)}
+            aria-label="Tutup pemberitahuan"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-parchment/80 hover:bg-lapis-deep"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {students.length === 0 ? (
         <div className="mx-auto flex max-w-lg flex-col items-center py-8 text-center">
           <span
@@ -148,15 +241,32 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
                     </span>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-rule/70 pt-2.5 text-xs">
-                    <span className="text-ink-soft">Energi Tersedia</span>
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule/70 pt-2.5 text-xs">
                     <span className="inline-flex items-center gap-1 font-bold text-lapis tabular-nums">
                       <Zap
                         className="h-3.5 w-3.5 text-brass-deep"
                         fill="currentColor"
                       />
-                      {s.energy}
+                      {s.energy} Energi
                     </span>
+                    <button
+                      type="button"
+                      disabled={busyStudentId === s.studentId || classBoosting}
+                      onClick={() => void handleGrantStudent(s)}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-full border border-brass/70 bg-ivory px-3 text-xs font-bold text-lapis transition-colors hover:border-lapis hover:bg-brass/15 disabled:opacity-60"
+                    >
+                      {recentBoostedId === s.studentId ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-brass-deep" strokeWidth={2.5} />
+                          +5 Terkirim
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5 text-brass-deep" strokeWidth={2.5} />
+                          5 Energi
+                        </>
+                      )}
+                    </button>
                   </div>
                 </li>
               );
@@ -172,6 +282,7 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Skor Kuis</th>
                   <th className="px-4 py-3 text-right">Energi</th>
+                  <th className="px-4 py-3 text-right">Cadangan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-rule/70 bg-ivory">
@@ -212,6 +323,26 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
                           {s.energy}
                         </span>
                       </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={busyStudentId === s.studentId || classBoosting}
+                          onClick={() => void handleGrantStudent(s)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-brass/70 bg-parchment px-3 text-xs font-bold text-lapis transition-colors hover:border-lapis hover:bg-brass/20 disabled:opacity-60"
+                        >
+                          {recentBoostedId === s.studentId ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-brass-deep" strokeWidth={2.5} />
+                              Terkirim
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5 text-brass-deep" strokeWidth={2.5} />
+                              5 Energi
+                            </>
+                          )}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -219,6 +350,67 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
             </table>
           </div>
         </>
+      )}
+
+      {/* Modal Konfirmasi Isi Ulang Kelas (+10 Energi) */}
+      {classConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="class-boost-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-lapis-deep/60 px-4 backdrop-blur-xs"
+          onClick={() => !classBoosting && setClassConfirmOpen(false)}
+        >
+          <div
+            className="paper relative w-full max-w-md p-6 shadow-[var(--shadow-paper-lift)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={classBoosting}
+              onClick={() => setClassConfirmOpen(false)}
+              aria-label="Tutup konfirmasi"
+              className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-ink-soft hover:bg-parchment-deep"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-start gap-3 pr-8">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brass/25 text-lapis">
+                <Zap className="h-5 w-5 text-brass-deep" fill="currentColor" />
+              </span>
+              <div>
+                <h3 id="class-boost-title" className="text-lg font-bold text-lapis">
+                  Isi Ulang Energi Seluruh Kelas?
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
+                  Setiap siswa yang terdaftar ({students.length} siswa) akan langsung
+                  menerima tambahan <strong className="text-lapis">+10 Energi</strong> di
+                  HP masing-masing secara otomatis.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={classBoosting}
+                onClick={() => setClassConfirmOpen(false)}
+                className="btn-paper"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={classBoosting}
+                onClick={() => void handleGrantClass()}
+                className="btn-terracotta !min-h-11 !px-5 text-sm"
+              >
+                {classBoosting ? "Mengirim…" : "Ya, Kirim +10 Energi"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

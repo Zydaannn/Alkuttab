@@ -27,16 +27,16 @@ import {
   subscribeStudentSubmissions,
   type RemoteKhatSubmission,
 } from "@/lib/realtime";
+import { playSuccess } from "@/lib/sfx";
 import {
-  CANVAS_PRACTICE_ENERGY_REWARD,
   getCanvasSubmissions,
-  rewardCanvasPractice,
   saveCanvasSubmission,
+  type KhatSubmissionMode,
 } from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 import { useStudent } from "@/lib/useStudent";
 
-type Mode = "contoh" | "bebas";
+type Mode = KhatSubmissionMode;
 
 interface Point {
   x: number;
@@ -117,7 +117,7 @@ export default function KhatBoard({ words }: Props) {
   const [localVersion, setLocalVersion] = useState(0);
   const [result, setResult] = useState<
     | null
-    | { kind: "ok"; gained: number; synced: boolean }
+    | { kind: "ok"; submittedMode: Mode; synced: boolean }
     | { kind: "empty" }
     | { kind: "fail" }
   >(null);
@@ -158,6 +158,7 @@ export default function KhatBoard({ words }: Props) {
         id: local.id,
         studentId: local.studentId ?? myId ?? "local",
         studentName: local.studentName,
+        mode: local.mode ?? (local.wordTarget === "Tulis Bebas" ? "bebas" : "contoh"),
         wordTarget: local.wordTarget || "Tulis Bebas",
         note: local.note,
         imageDataUrl: local.imageDataUrl,
@@ -165,6 +166,7 @@ export default function KhatBoard({ words }: Props) {
         grade: local.grade ?? "",
         feedback: local.feedback ?? "",
         gradedAt: local.gradedAt,
+        energyAwarded: typeof local.energyAwarded === "number" ? local.energyAwarded : 0,
       });
     }
 
@@ -349,30 +351,37 @@ export default function KhatBoard({ words }: Props) {
       const { submission, stored } = saveCanvasSubmission({
         imageDataUrl,
         note: cleanNote,
+        mode,
         wordTarget,
-        skipReward: true,
       });
 
       const remoteRecord: RemoteKhatSubmission = {
         id: submission.id,
         studentId: submission.studentId ?? student?.studentId ?? "local",
         studentName: submission.studentName,
+        mode,
         wordTarget,
         note: cleanNote,
         imageDataUrl,
         createdAt: submission.createdAt,
         grade: "",
         feedback: "",
+        energyAwarded: 0,
       };
 
-      const synced = await pushSubmissionToFirebase(remoteRecord);
+      const synced = await Promise.race<boolean>([
+        pushSubmissionToFirebase(remoteRecord),
+        new Promise<boolean>((resolve) => {
+          window.setTimeout(() => resolve(false), 8000);
+        }),
+      ]);
 
       if (stored || synced) {
-        rewardCanvasPractice();
+        playSuccess();
         setLocalVersion((v) => v + 1);
         setResult({
           kind: "ok",
-          gained: CANVAS_PRACTICE_ENERGY_REWARD,
+          submittedMode: mode,
           synced,
         });
         clearAll();
@@ -830,9 +839,38 @@ export default function KhatBoard({ words }: Props) {
           <Send className="h-4 w-4" strokeWidth={2} />
           {submitting
             ? "Mengirim…"
-            : `Kirim ke Guru (+${CANVAS_PRACTICE_ENERGY_REWARD} Energi)`}
+            : mode === "bebas"
+              ? "Kirim PR Tulis Bebas ke Guru"
+              : "Kirim Latihan ke Guru"}
         </button>
       </div>
+
+      {/* Info aturan Energi sesuai mode */}
+      <p
+        className={`mt-2.5 rounded-xl border px-3.5 py-2 text-xs leading-relaxed ${
+          mode === "bebas"
+            ? "border-brass/55 bg-brass/12 text-lapis-deep"
+            : "border-rule/80 bg-ivory/75 text-ink-soft"
+        }`}
+      >
+        {mode === "bebas" ? (
+          <>
+            <Zap className="-mt-0.5 mr-1 inline h-3.5 w-3.5 text-brass-deep" fill="currentColor" />
+            Energi cair otomatis setelah dinilai guru:{" "}
+            <strong className="font-bold text-lapis">Mumtaz +10</strong> ·{" "}
+            <strong className="font-bold text-lapis">Jayyid Jiddan +5</strong> ·{" "}
+            <strong className="font-bold text-lapis">Jayyid 0</strong> (dapat diulang untuk
+            perbaikan).
+          </>
+        ) : (
+          <>
+            Mode Contoh Kata untuk latihan menebalkan huruf dan mendapat ulasan guru. Hadiah
+            Energi diberikan khusus pada{" "}
+            <strong className="font-semibold text-lapis">Mode Tulis Bebas</strong> setelah
+            dinilai guru.
+          </>
+        )}
+      </p>
 
       {keyboardOpen && (
         <ArabicKeyboard
@@ -857,12 +895,17 @@ export default function KhatBoard({ words }: Props) {
           <div>
             <p className="text-sm font-bold">
               {result.synced
-                ? "Tulisanmu terkirim ke Ruang Guru."
+                ? result.submittedMode === "bebas"
+                  ? "PR Tulis Bebas terkirim ke Ruang Guru."
+                  : "Latihan tulisanmu terkirim ke Ruang Guru."
                 : "Tulisan tersimpan lokal (sedang offline)."}
             </p>
             <p className="text-xs text-parchment/85">
-              <Zap className="-mt-0.5 mr-1 inline h-3.5 w-3.5 text-brass" fill="currentColor" />+
-              {result.gained} Energi ditambahkan. Siap bermain Jisr Al-Kalam.
+              {!result.synced
+                ? "Koneksi internet sedang lambat atau terputus. Kirim ulang tulisanmu saat sinyal stabil agar masuk ke Ruang Guru."
+                : result.submittedMode === "bebas"
+                  ? "Menunggu penilaian guru — hadiah Energi akan otomatis cair ke akunmu saat dinilai."
+                  : "Guru dapat melihat latihanmu dan memberikan ulasan di riwayat bawah."}
             </p>
           </div>
         </div>
@@ -939,17 +982,26 @@ export default function KhatBoard({ words }: Props) {
                       </p>
                     </div>
 
-                    {item.grade ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-brass bg-lapis px-3 py-1 text-xs font-bold text-parchment">
-                        <Check className="h-3.5 w-3.5 text-brass" strokeWidth={2.5} />
-                        {item.grade}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-parchment px-2.5 py-1 text-[0.7rem] font-semibold text-ink-soft">
-                        <Clock className="h-3 w-3" strokeWidth={2} />
-                        Menunggu ulasan
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {item.grade ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-brass bg-lapis px-3 py-1 text-xs font-bold text-parchment">
+                          <Check className="h-3.5 w-3.5 text-brass" strokeWidth={2.5} />
+                          {item.grade}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-parchment px-2.5 py-1 text-[0.7rem] font-semibold text-ink-soft">
+                          <Clock className="h-3 w-3" strokeWidth={2} />
+                          Menunggu Penilaian Guru
+                        </span>
+                      )}
+
+                      {item.energyAwarded > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-brass bg-brass/20 px-2.5 py-0.5 text-[0.7rem] font-bold text-lapis-deep">
+                          <Zap className="h-3 w-3 text-brass-deep" fill="currentColor" />+
+                          {item.energyAwarded} Energi cair
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {item.imageDataUrl && (

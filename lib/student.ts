@@ -6,12 +6,16 @@ export interface StudentProfile {
   energy: number;
   createdAt: string;
   completedQuizKeys?: string[];
+  syncedBonusEnergyTotal?: number;
 }
+
+export type KhatSubmissionMode = "contoh" | "bebas";
 
 export interface CanvasSubmission {
   id: string;
   studentId?: string;
   studentName: string;
+  mode?: KhatSubmissionMode;
   wordTarget?: string;
   imageDataUrl: string;
   note: string;
@@ -19,6 +23,7 @@ export interface CanvasSubmission {
   grade?: string;
   feedback?: string;
   gradedAt?: string;
+  energyAwarded?: number;
 }
 
 const STUDENT_STORAGE_KEY = "alkuttab_student_profile";
@@ -26,8 +31,8 @@ const CANVAS_SUBMISSIONS_KEY = "alkuttab_canvas_submissions";
 const GUIDE_SEEN_KEY = "alkuttab_guide_seen";
 const TEACHER_AUTH_KEY = "alkuttab_teacher_auth";
 export const STUDENT_UPDATED_EVENT = "alkuttab:student-updated";
+export const ENERGY_BONUS_EVENT = "alkuttab:energy-bonus";
 export const INITIAL_STUDENT_ENERGY = 50;
-export const CANVAS_PRACTICE_ENERGY_REWARD = 15;
 
 function notifyStudentUpdated(): void {
   if (typeof window !== "undefined") {
@@ -56,6 +61,10 @@ export function getStudentProfile(): StudentProfile | null {
       completedQuizKeys: Array.isArray(parsed.completedQuizKeys)
         ? parsed.completedQuizKeys
         : [],
+      syncedBonusEnergyTotal:
+        typeof parsed.syncedBonusEnergyTotal === "number"
+          ? parsed.syncedBonusEnergyTotal
+          : 0,
     };
   } catch {
     return null;
@@ -73,6 +82,7 @@ export function saveStudentProfile(
     energy: existing?.energy ?? INITIAL_STUDENT_ENERGY,
     createdAt: existing?.createdAt ?? new Date().toISOString(),
     completedQuizKeys: existing?.completedQuizKeys ?? [],
+    syncedBonusEnergyTotal: existing?.syncedBonusEnergyTotal ?? 0,
   };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(profile));
@@ -118,27 +128,50 @@ export function rewardQuizEnergy(
 }
 
 /**
- * Hadiah Energi dari latihan menulis di Papan Khat (+15 Energi secara bawaan).
- * Dipakai untuk mengisi ulang Energi siswa sekaligus saat mengirim tulisan ke Ruang Guru.
+ * Menerapkan selisih bonus Energi kumulatif dari guru (penilaian PR Tulis Bebas atau
+ * tombol cadangan Energi guru) ke profil lokal siswa, baik saat naik, turun, maupun
+ * saat data Firebase dibersihkan/reset ke 0, tanpa membuat saldo Energi negatif.
  */
-export function rewardCanvasPractice(
-  amount: number = CANVAS_PRACTICE_ENERGY_REWARD
-): StudentProfile | null {
+export function applyRemoteBonusEnergy(
+  remoteBonusTotal: number
+): { profile: StudentProfile | null; delta: number } {
   const existing = getStudentProfile();
-  if (!existing) return null;
+  if (!existing) return { profile: null, delta: 0 };
 
+  const currentSynced =
+    typeof existing.syncedBonusEnergyTotal === "number"
+      ? existing.syncedBonusEnergyTotal
+      : 0;
+
+  if (typeof remoteBonusTotal !== "number" || !Number.isFinite(remoteBonusTotal)) {
+    return { profile: existing, delta: 0 };
+  }
+
+  const targetRemote = Math.max(0, remoteBonusTotal);
+  if (targetRemote === currentSynced) {
+    return { profile: existing, delta: 0 };
+  }
+
+  const delta = targetRemote - currentSynced;
+  const nextEnergy = Math.max(0, existing.energy + delta);
   const updated: StudentProfile = {
     ...existing,
-    energy: existing.energy + amount,
+    energy: nextEnergy,
+    syncedBonusEnergyTotal: targetRemote,
   };
 
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
     notifyStudentUpdated();
+    if (delta > 0) {
+      window.dispatchEvent(
+        new CustomEvent(ENERGY_BONUS_EVENT, { detail: { delta } })
+      );
+    }
     void syncStudentToFirebase(updated);
   }
 
-  return updated;
+  return { profile: updated, delta };
 }
 
 /** Mengambil daftar kiriman tulisan Papan Khat dari localStorage (sebelum Firebase Tahap 5). */
@@ -197,15 +230,15 @@ export function clearLocalCanvasSubmissions(): void {
 }
 
 /**
- * Menyimpan kiriman tulisan Papan Khat ke localStorage sekaligus memberi +15 Energi.
- * Energi hanya diberikan bila kiriman benar-benar tersimpan.
+ * Menyimpan kiriman tulisan Papan Khat ke localStorage (tanpa hadiah Energi instan;
+ * Energi untuk Mode Tulis Bebas cair otomatis setelah dinilai guru).
  */
 export function saveCanvasSubmission(input: {
   imageDataUrl: string;
   note: string;
+  mode: KhatSubmissionMode;
   studentName?: string;
   wordTarget?: string;
-  skipReward?: boolean;
 }): { submission: CanvasSubmission; profile: StudentProfile | null; stored: boolean } {
   const currentProfile = getStudentProfile();
   const id =
@@ -217,12 +250,16 @@ export function saveCanvasSubmission(input: {
     id,
     studentId: currentProfile?.studentId ?? "local",
     studentName: (input.studentName ?? currentProfile?.name ?? "Siswa").trim(),
-    wordTarget: input.wordTarget?.trim() || "Tulis Bebas",
+    mode: input.mode,
+    wordTarget:
+      input.wordTarget?.trim() ||
+      (input.mode === "bebas" ? "Tulis Bebas" : "Contoh Kata"),
     imageDataUrl: input.imageDataUrl,
     note: input.note.trim(),
     createdAt: new Date().toISOString(),
     grade: "",
     feedback: "",
+    energyAwarded: 0,
   };
 
   let stored = false;
@@ -248,16 +285,15 @@ export function saveCanvasSubmission(input: {
     }
   }
 
-  const profile =
-    stored && !input.skipReward ? rewardCanvasPractice() : getStudentProfile();
-  return { submission, profile, stored };
+  return { submission, profile: currentProfile, stored };
 }
 
 /** Memberikan catatan/nilai guru pada kiriman tulisan Papan Khat di localStorage. */
 export function gradeCanvasSubmission(
   submissionId: string,
   grade: string,
-  feedback = ""
+  feedback = "",
+  energyAwarded?: number
 ): CanvasSubmission[] {
   const list = getCanvasSubmissions();
   const gradedAt = new Date().toISOString();
@@ -268,6 +304,8 @@ export function gradeCanvasSubmission(
           grade: grade.trim(),
           feedback: feedback.trim(),
           gradedAt,
+          energyAwarded:
+            typeof energyAwarded === "number" ? energyAwarded : item.energyAwarded ?? 0,
         }
       : item
   );

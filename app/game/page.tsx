@@ -35,6 +35,7 @@ import {
   refundEnergy,
   spendEnergy,
 } from "@/lib/student";
+import { playCorrect, playSuccess, playTap, playWrong } from "@/lib/sfx";
 import { useStudent } from "@/lib/useStudent";
 
 type GameMode = "solo" | "class";
@@ -60,11 +61,13 @@ function splitSentence(arabic: string): string[] {
     .split(/\s+/);
 }
 
-/** Kumpulan kalimat dari pola kalimat + mufrodat bab (Jumlah Ismiyah: هِوَايَتِي + hobi). */
+/** Kumpulan kalimat 2–5 kata dari pola kalimat + mufrodat bab (Jumlah Ismiyah: هِوَايَتِي + hobi). */
 const POOL: Sentence[] = [
-  ...chapter.patterns.flatMap((p) =>
-    p.examples.map((ex) => ({ words: splitSentence(ex.arabic), meaning: ex.meaning }))
-  ),
+  ...chapter.patterns
+    .flatMap((p) =>
+      p.examples.map((ex) => ({ words: splitSentence(ex.arabic), meaning: ex.meaning }))
+    )
+    .filter((s) => s.words.length >= 2 && s.words.length <= 5),
   ...chapter.mufrodat.map((m) => ({
     words: ["هِوَايَتِي", ...splitSentence(m.arabic)],
     meaning: `Hobiku adalah ${m.meaning.split("/")[0].trim().toLowerCase()}.`,
@@ -564,6 +567,11 @@ export default function GamePage() {
           normalizeArabic(sentence.words[i])
     );
     setStatus(ok ? "right" : "wrong");
+    if (ok) {
+      playCorrect();
+    } else {
+      playWrong();
+    }
 
     if (ok && isClassReadyToPlay && room && myTeamId) {
       const spanKey = `${room.code}:${room.round}:${spanIdx}:${sentence.words.join(" ")}`;
@@ -579,6 +587,7 @@ export default function GamePage() {
     if (status === "right" || slots.includes(id)) return;
     const at = slots.indexOf(null);
     if (at === -1) return;
+    playTap();
     const next = [...slots];
     next[at] = id;
     setSlots(next);
@@ -587,6 +596,7 @@ export default function GamePage() {
 
   const tapSlot = (i: number) => {
     if (status === "right" || slots[i] === null) return;
+    playTap();
     const next = [...slots];
     next[i] = null;
     setSlots(next);
@@ -606,6 +616,7 @@ export default function GamePage() {
     } else {
       classTurnPaidRef.current = false;
       classTurnSolvedRef.current = 0;
+      playSuccess();
       setPhase("done");
     }
   };
@@ -654,7 +665,7 @@ export default function GamePage() {
             }`}
           >
             <User className="h-4 w-4" strokeWidth={2} />
-            Mode Latihan Solo
+            Uji Mandiri
           </button>
           <button
             type="button"
@@ -668,7 +679,7 @@ export default function GamePage() {
             }`}
           >
             <Swords className="h-4 w-4" strokeWidth={2} />
-            Mode Duel Kelas
+            Tantangan Kelas
           </button>
         </div>
 
@@ -972,7 +983,7 @@ export default function GamePage() {
                 ? inClassLobby && myTeamMeta
                   ? `Susun kepingan kata Arab ke atas lengkungan batu pasir. Setiap bentang benar langsung menambah +1 poin untuk Tim ${myTeamMeta.name}.`
                   : `Susun kepingan kata Arab ke atas lengkungan batu pasir. Satu ronde berisi ${SPANS_PER_ROUND} bentang jembatan dan memakai ${GAME_ROUND_ENERGY_COST} Energi.`
-                : `Satu ronde memerlukan ${GAME_ROUND_ENERGY_COST} Energi, sedangkan Energimu saat ini ${energy}. Berlatih menulis di Papan Khat untuk mengisi ulang +15 Energi.`}
+                : `Satu ronde memerlukan ${GAME_ROUND_ENERGY_COST} Energi, sedangkan Energimu saat ini ${energy}. Kerjakan Kuis atau kirim PR Mode Tulis Bebas di Papan Khat (Energi cair otomatis setelah dinilai guru).`}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               {canPlay ? (

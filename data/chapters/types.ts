@@ -9,11 +9,25 @@ export interface MufrodatItem {
   audioPath: string;
 }
 
+export type TarkibRoleTone = "lapis" | "brass" | "terracotta" | "plum";
+
+export interface TarkibWordToken {
+  arabic: string;
+  role: string;
+  tone: TarkibRoleTone;
+  explanation: string;
+}
+
 export interface SentencePattern {
   id: string;
+  level: number;
   title: string;
-  structure: string;
-  explanation: string;
+  sentenceArabic: string;
+  sentenceMeaning: string;
+  tokens: TarkibWordToken[];
+  usageContext: string;
+  structure?: string;
+  explanation?: string;
   examples: {
     arabic: string;
     transliteration: string;

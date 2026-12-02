@@ -9,7 +9,7 @@ import {
 } from "firebase/database";
 import { CHAPTERS } from "@/data/chapters";
 import { getRealtimeDb } from "./firebase";
-import type { StudentProfile } from "./student";
+import type { KhatSubmissionMode, StudentProfile } from "./student";
 
 export type TeamId = "lapis" | "terakota" | "emas" | "plum";
 
@@ -68,12 +68,14 @@ export interface RemoteStudentRecord {
   totalQuestions: number;
   lastActive: number;
   createdAt: string;
+  bonusEnergyTotal?: number;
 }
 
 export interface RemoteKhatSubmission {
   id: string;
   studentId: string;
   studentName: string;
+  mode: KhatSubmissionMode;
   wordTarget: string;
   note: string;
   imageDataUrl: string;
@@ -81,6 +83,25 @@ export interface RemoteKhatSubmission {
   grade: string;
   feedback: string;
   gradedAt?: string;
+  energyAwarded: number;
+}
+
+/**
+ * Menghitung hadiah Energi dari penilaian Papan Khat:
+ * Khusus Mode Tulis Bebas (`mode === "bebas"`):
+ * - Mumtaz = +10 Energi
+ * - Jayyid Jiddan = +5 Energi
+ * - Jayyid / lainnya = 0 Energi
+ */
+export function getKhatPredikatReward(
+  mode: KhatSubmissionMode,
+  grade: string
+): number {
+  if (mode !== "bebas") return 0;
+  const lower = grade.toLowerCase();
+  if (lower.includes("mumtaz")) return 10;
+  if (lower.includes("jayyid jiddan")) return 5;
+  return 0;
 }
 
 export interface RoomPlayer {
@@ -173,6 +194,8 @@ export function subscribeStudents(
               typeof item.totalQuestions === "number" ? item.totalQuestions : 10,
             lastActive: typeof item.lastActive === "number" ? item.lastActive : 0,
             createdAt: item.createdAt || "",
+            bonusEnergyTotal:
+              typeof item.bonusEnergyTotal === "number" ? item.bonusEnergyTotal : 0,
           }))
           .sort((a, b) => b.lastActive - a.lastActive);
         onData(list, true);
@@ -209,37 +232,61 @@ export async function pushSubmissionToFirebase(
   }
 }
 
-export async function gradeSubmissionInFirebase(
-  submissionId: string,
-  studentId: string | undefined,
-  grade: string,
-  feedback: string
-): Promise<boolean> {
+export async function gradeSubmissionInFirebase(params: {
+  submissionId: string;
+  studentId?: string;
+  mode: KhatSubmissionMode;
+  grade: string;
+  feedback: string;
+  previousEnergyAwarded?: number;
+}): Promise<{ synced: boolean; energyAwarded: number; energyDelta: number }> {
   const db = getRealtimeDb();
-  if (!db || !submissionId) return false;
+  const cleanGrade = params.grade.trim();
+  const cleanFeedback = params.feedback.trim();
+  const newReward = getKhatPredikatReward(params.mode, cleanGrade);
+  const prevAwarded =
+    typeof params.previousEnergyAwarded === "number" ? params.previousEnergyAwarded : 0;
+  const energyDelta = newReward - prevAwarded;
 
-  const cleanGrade = grade.trim();
-  const cleanFeedback = feedback.trim();
+  if (!db || !params.submissionId) {
+    return { synced: false, energyAwarded: newReward, energyDelta };
+  }
+
   const gradedAt = new Date().toISOString();
 
   const updates: Record<string, unknown> = {
-    [`submissions/${submissionId}/grade`]: cleanGrade,
-    [`submissions/${submissionId}/feedback`]: cleanFeedback,
-    [`submissions/${submissionId}/gradedAt`]: gradedAt,
+    [`submissions/${params.submissionId}/grade`]: cleanGrade,
+    [`submissions/${params.submissionId}/feedback`]: cleanFeedback,
+    [`submissions/${params.submissionId}/gradedAt`]: gradedAt,
+    [`submissions/${params.submissionId}/energyAwarded`]: newReward,
   };
 
-  if (studentId && studentId !== "local") {
-    updates[`studentSubmissions/${studentId}/${submissionId}/grade`] = cleanGrade;
-    updates[`studentSubmissions/${studentId}/${submissionId}/feedback`] = cleanFeedback;
-    updates[`studentSubmissions/${studentId}/${submissionId}/gradedAt`] = gradedAt;
+  if (params.studentId && params.studentId !== "local") {
+    updates[`studentSubmissions/${params.studentId}/${params.submissionId}/grade`] = cleanGrade;
+    updates[`studentSubmissions/${params.studentId}/${params.submissionId}/feedback`] =
+      cleanFeedback;
+    updates[`studentSubmissions/${params.studentId}/${params.submissionId}/gradedAt`] = gradedAt;
+    updates[`studentSubmissions/${params.studentId}/${params.submissionId}/energyAwarded`] =
+      newReward;
+
+    if (energyDelta !== 0) {
+      updates[`students/${params.studentId}/bonusEnergyTotal`] = increment(energyDelta);
+    }
   }
 
   try {
     await update(ref(db), updates);
-    return true;
+    return { synced: true, energyAwarded: newReward, energyDelta };
   } catch {
-    return false;
+    return { synced: false, energyAwarded: newReward, energyDelta };
   }
+}
+
+function inferSubmissionMode(
+  item: Partial<RemoteKhatSubmission>
+): KhatSubmissionMode {
+  if (item.mode === "bebas" || item.mode === "contoh") return item.mode;
+  return item.wordTarget === "Tulis Bebas" ? "bebas" : "contoh";
 }
 
 function parseSubmissionMap(
@@ -251,6 +298,7 @@ function parseSubmissionMap(
       id: item.id || key,
       studentId: item.studentId || "local",
       studentName: item.studentName || "Siswa",
+      mode: inferSubmissionMode(item),
       wordTarget: item.wordTarget || "Tulis Bebas",
       note: item.note || "",
       imageDataUrl: item.imageDataUrl || "",
@@ -258,11 +306,85 @@ function parseSubmissionMap(
       grade: item.grade || "",
       feedback: item.feedback || "",
       gradedAt: item.gradedAt,
+      energyAwarded: typeof item.energyAwarded === "number" ? item.energyAwarded : 0,
     }))
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
+}
+
+/**
+ * Berlangganan khusus counter kumulatif `students/{studentId}/bonusEnergyTotal`
+ * agar bonus Energi dari guru (PR Tulis Bebas atau isi ulang manual) cair otomatis ke HP siswa.
+ */
+export function subscribeStudentBonusEnergy(
+  studentId: string | undefined,
+  onBonusTotal: (total: number) => void
+): () => void {
+  const db = getRealtimeDb();
+  if (!db || !studentId || studentId === "local") {
+    return () => {};
+  }
+
+  try {
+    return onValue(
+      ref(db, `students/${studentId}/bonusEnergyTotal`),
+      (snapshot) => {
+        const val = snapshot.val();
+        if (val === null || val === undefined) {
+          onBonusTotal(0);
+        } else if (typeof val === "number" && Number.isFinite(val)) {
+          onBonusTotal(val);
+        }
+      },
+      () => {
+        // Abaikan bila offline; akan tersinkronisasi kembali otomatis saat online
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+/** Tombol cadangan guru: menambahkan bonus Energi ke satu siswa secara atomik. */
+export async function grantBonusEnergyToStudent(
+  studentId: string,
+  amount: number
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  if (!db || !studentId || amount <= 0) return false;
+
+  try {
+    await update(ref(db, `students/${studentId}`), {
+      bonusEnergyTotal: increment(amount),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Tombol cadangan guru: menambahkan bonus Energi ke seluruh siswa terdaftar sekaligus. */
+export async function grantBonusEnergyToAllStudents(
+  studentIds: string[],
+  amount: number
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  const validIds = studentIds.filter((id) => Boolean(id && id !== "local"));
+  if (!db || validIds.length === 0 || amount <= 0) return false;
+
+  const updates: Record<string, unknown> = {};
+  for (const id of validIds) {
+    updates[`students/${id}/bonusEnergyTotal`] = increment(amount);
+  }
+
+  try {
+    await update(ref(db), updates);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function subscribeSubmissions(

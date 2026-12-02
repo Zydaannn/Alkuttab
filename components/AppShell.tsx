@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -10,8 +10,20 @@ import {
   Home,
   MoreVertical,
   PenLine,
+  Volume2,
+  VolumeX,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
+import {
+  initSfxUnlock,
+  isSfxMuted,
+  playSuccess,
+  playTap,
+  SFX_UPDATED_EVENT,
+  toggleSfxMuted,
+} from "@/lib/sfx";
+import { ENERGY_BONUS_EVENT } from "@/lib/student";
 import AlkuttabLogo from "./AlkuttabLogo";
 
 export interface NavItem {
@@ -47,7 +59,48 @@ export default function AppShell({
 }: Props) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sfxMuted, setSfxMutedState] = useState(false);
+  const [bonusToast, setBonusToast] = useState<{ id: number; delta: number } | null>(null);
   const showMobileBottomNav = nav.length > 1;
+
+  useEffect(() => {
+    initSfxUnlock();
+    const syncMute = () => setSfxMutedState(isSfxMuted());
+    syncMute();
+    window.addEventListener(SFX_UPDATED_EVENT, syncMute);
+    window.addEventListener("storage", syncMute);
+    return () => {
+      window.removeEventListener(SFX_UPDATED_EVENT, syncMute);
+      window.removeEventListener("storage", syncMute);
+    };
+  }, []);
+
+  useEffect(() => {
+    let timer: number | null = null;
+    const onBonus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ delta?: number }>).detail;
+      const delta = typeof detail?.delta === "number" ? detail.delta : 0;
+      if (delta <= 0) return;
+      setBonusToast({ id: Date.now(), delta });
+      playSuccess();
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setBonusToast(null), 4600);
+    };
+
+    window.addEventListener(ENERGY_BONUS_EVENT, onBonus);
+    return () => {
+      window.removeEventListener(ENERGY_BONUS_EVENT, onBonus);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
+
+  const handleToggleSfx = () => {
+    const nextMuted = toggleSfxMuted();
+    setSfxMutedState(nextMuted);
+    if (!nextMuted) {
+      playTap();
+    }
+  };
 
   const isActive = (item: NavItem) => {
     if (activeSection && item.id) {
@@ -211,8 +264,27 @@ export default function AppShell({
             </div>
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             {topRight}
+            <button
+              type="button"
+              onClick={handleToggleSfx}
+              aria-pressed={sfxMuted}
+              aria-label={sfxMuted ? "Efek suara SFX nonaktif" : "Efek suara SFX aktif"}
+              title={sfxMuted ? "Efek suara SFX nonaktif" : "Efek suara SFX aktif"}
+              className={`inline-flex h-11 items-center justify-center gap-1 rounded-full border px-2.5 shadow-sm transition-colors sm:px-3 ${
+                sfxMuted
+                  ? "border-rule bg-parchment-deep/80 text-ink-soft hover:border-brass hover:text-lapis"
+                  : "border-rule bg-ivory text-lapis hover:border-brass"
+              }`}
+            >
+              {sfxMuted ? (
+                <VolumeX className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} />
+              ) : (
+                <Volume2 className="h-4.5 w-4.5 shrink-0" strokeWidth={1.8} />
+              )}
+              <span className="text-[0.65rem] font-bold tracking-wide uppercase">SFX</span>
+            </button>
             {onOpenGuide && (
               <button
                 type="button"
@@ -245,6 +317,27 @@ export default function AppShell({
           </Link>
         </div>
       </main>
+
+      {/* Notifikasi melayang saat bonus Energi cair dari penilaian guru */}
+      {bonusToast && (
+        <div
+          key={bonusToast.id}
+          role="status"
+          aria-live="polite"
+          className="rise fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-brass bg-lapis px-4 py-3 text-parchment shadow-[var(--shadow-paper-lift)] md:bottom-6"
+        >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brass text-lapis-deep">
+            <Zap className="h-4.5 w-4.5" fill="currentColor" strokeWidth={2.2} />
+          </span>
+          <p className="text-xs font-semibold leading-snug sm:text-sm">
+            Selamat!{" "}
+            <strong className="font-extrabold text-brass">
+              +{bonusToast.delta} Energi
+            </strong>{" "}
+            baru masuk dari guru.
+          </p>
+        </div>
+      )}
 
       {/* Bottom Navigation Bar (HP) — sembunyikan bila hanya ada 1 menu seperti Ruang Guru */}
       {showMobileBottomNav && (

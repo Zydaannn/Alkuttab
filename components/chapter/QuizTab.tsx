@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { QuizQuestion } from "@/data/chapters";
 import { hasArabicText, isAnswerMatch, joinArabicFragments } from "@/lib/arabic";
+import { playCorrect, playSuccess, playTap, playWrong } from "@/lib/sfx";
 import { rewardQuizEnergy } from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 import { useStudent } from "@/lib/useStudent";
@@ -120,12 +121,14 @@ export default function QuizTab({ chapterId, questions }: Props) {
       if (rewarded) {
         setSessionEarned((prev) => prev + question.energyReward);
       }
+      playCorrect();
       setFeedback({
         status: "correct",
         rewarded,
         energyGained: rewarded ? question.energyReward : 0,
       });
     } else {
+      playWrong();
       setFeedback({ status: "wrong" });
     }
   };
@@ -135,12 +138,14 @@ export default function QuizTab({ chapterId, questions }: Props) {
       goToQuestion(index + 1);
     } else {
       stopAudio();
+      playSuccess();
       setShowSummary(true);
     }
   };
 
   const handleTapFragment = (fragIdx: number) => {
     if (isLocked) return;
+    playTap();
     setFeedback({ status: "idle" });
     setSelectedIndices((prev) =>
       prev.includes(fragIdx) ? prev.filter((i) => i !== fragIdx) : [...prev, fragIdx]
@@ -581,6 +586,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
                     type="button"
                     disabled={isLocked}
                     onClick={() => {
+                      playTap();
                       setSelectedOption(opt);
                       setFeedback({ status: "idle" });
                     }}
@@ -644,7 +650,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
                   <p className="text-xs text-parchment/85">
                     {feedback.rewarded
                       ? `+${feedback.energyGained} Energi ditambahkan ke akunmu.`
-                      : "Soal ini sudah kamu kuasai sebelumnya. Butuh tambahan Energi? Kirim latihan tulis di Papan Khat (+15 Energi)."}
+                      : "Soal ini sudah kamu kuasai sebelumnya. Ingin menambah Energi? Kirim PR Tulis Bebas di Papan Khat agar cair setelah dinilai guru."}
                   </p>
                 </div>
               </div>

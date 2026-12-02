@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Clock, PenLine } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Check, Clock, PenLine, Zap } from "lucide-react";
 import { hasArabicText } from "@/lib/arabic";
 import {
+  getKhatPredikatReward,
   gradeSubmissionInFirebase,
   type RemoteKhatSubmission,
 } from "@/lib/realtime";
@@ -14,7 +15,11 @@ interface Props {
   onLocalGraded?: () => void;
 }
 
-const PREDIKATS = ["Mumtaz", "Jayyid Jiddan", "Jayyid"] as const;
+const PREDIKATS = [
+  { label: "Mumtaz", arabic: "مُمْتَازٌ", reward: 10 },
+  { label: "Jayyid Jiddan", arabic: "جَيِّدٌ جِدًّا", reward: 5 },
+  { label: "Jayyid", arabic: "جَيِّدٌ", reward: 0 },
+] as const;
 
 type FilterKind = "all" | "pending" | "graded";
 
@@ -26,7 +31,8 @@ function parseInitialGrade(rawGrade: string): {
   if (!trimmed) return { score: "", predikat: "" };
 
   const matchedPredikat =
-    PREDIKATS.find((p) => trimmed.toLowerCase().includes(p.toLowerCase())) ?? "";
+    PREDIKATS.find((p) => trimmed.toLowerCase().includes(p.label.toLowerCase()))?.label ??
+    "";
   const numMatch = trimmed.match(/\b(100|[1-9]?\d)\b/);
   return {
     score: numMatch ? numMatch[1] : "",
@@ -46,9 +52,21 @@ function SubmissionCard({
   const [predikat, setPredikat] = useState(initial.predikat);
   const [feedback, setFeedback] = useState(item.feedback || "");
   const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{
+    kind: "ok" | "warn";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const parsed = parseInitialGrade(item.grade);
+    setScore(parsed.score);
+    setPredikat(parsed.predikat);
+    setFeedback(item.feedback || "");
+  }, [item.grade, item.feedback, item.gradedAt]);
 
   const isArabicTarget = hasArabicText(item.wordTarget);
+  const isTulisBebas = item.mode === "bebas";
+  const previousAwarded = typeof item.energyAwarded === "number" ? item.energyAwarded : 0;
 
   const composeGrade = (): string => {
     const cleanScore = score.trim();
@@ -56,6 +74,8 @@ function SubmissionCard({
     if (cleanScore) return cleanScore;
     return predikat;
   };
+
+  const previewReward = getKhatPredikatReward(item.mode, composeGrade());
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,19 +85,48 @@ function SubmissionCard({
     setSaving(true);
     setSavedNotice(null);
     try {
-      gradeCanvasSubmission(item.id, composedGrade, feedback);
+      const res = await gradeSubmissionInFirebase({
+        submissionId: item.id,
+        studentId: item.studentId,
+        mode: item.mode,
+        grade: composedGrade,
+        feedback,
+        previousEnergyAwarded: previousAwarded,
+      });
+
+      if (!res.synced) {
+        // Jangan ubah energyAwarded lokal bila gagal ke Firebase agar tidak menghilangkan delta saat online kembali
+        gradeCanvasSubmission(item.id, composedGrade, feedback, previousAwarded);
+        onLocalGraded?.();
+        setSavedNotice({
+          kind: "warn",
+          text: "Sinyal terputus — tersimpan lokal. Tekan Simpan lagi saat online agar tampil & Energi cair ke HP siswa.",
+        });
+        return;
+      }
+
+      gradeCanvasSubmission(item.id, composedGrade, feedback, res.energyAwarded);
       onLocalGraded?.();
-      const synced = await gradeSubmissionInFirebase(
-        item.id,
-        item.studentId,
-        composedGrade,
-        feedback
-      );
-      setSavedNotice(
-        synced
-          ? "Penilaian tersimpan & tampil di layar siswa."
-          : "Penilaian tersimpan lokal."
-      );
+
+      if (isTulisBebas && res.energyDelta > 0) {
+        setSavedNotice({
+          kind: "ok",
+          text:
+            previousAwarded > 0
+              ? `Penilaian diperbarui · selisih +${res.energyDelta} Energi dikirim ke HP siswa.`
+              : `Penilaian tersimpan · +${res.energyDelta} Energi dikirim ke HP siswa.`,
+        });
+      } else if (isTulisBebas && res.energyDelta < 0) {
+        setSavedNotice({
+          kind: "ok",
+          text: `Penilaian diperbarui · saldo Energi siswa disesuaikan (${res.energyDelta} Energi).`,
+        });
+      } else {
+        setSavedNotice({
+          kind: "ok",
+          text: "Penilaian tersimpan & tampil di layar siswa.",
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -88,8 +137,20 @@ function SubmissionCard({
       {/* Header kartu */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-base font-bold text-lapis">{item.studentName}</p>
-          <p className="text-xs text-ink-soft">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-bold text-lapis">{item.studentName}</p>
+            {isTulisBebas ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-brass bg-brass/20 px-2.5 py-0.5 text-[0.68rem] font-bold text-lapis-deep">
+                <Zap className="h-3 w-3 text-brass-deep" fill="currentColor" />
+                Tulis Bebas · Berhadiah Energi
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-rule bg-ivory px-2.5 py-0.5 text-[0.68rem] font-semibold text-ink-soft">
+                Latihan Contoh Kata
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-ink-soft">
             {new Date(item.createdAt).toLocaleString("id-ID", {
               day: "numeric",
               month: "short",
@@ -100,16 +161,12 @@ function SubmissionCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isArabicTarget ? (
+          {isArabicTarget && (
             <span
               lang="ar"
               dir="rtl"
               className="rounded-lg border border-brass/50 bg-ivory px-2.5 py-0.5 text-2xl font-bold leading-loose text-lapis"
             >
-              {item.wordTarget}
-            </span>
-          ) : (
-            <span className="rounded-full border border-rule bg-ivory px-3 py-1 text-xs font-semibold text-ink-soft">
               {item.wordTarget}
             </span>
           )}
@@ -123,6 +180,13 @@ function SubmissionCard({
             <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-ivory px-2.5 py-1 text-xs font-semibold text-terracotta-deep">
               <Clock className="h-3.5 w-3.5" strokeWidth={2} />
               Belum dinilai
+            </span>
+          )}
+
+          {previousAwarded > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-brass/70 bg-ivory px-2.5 py-1 text-[0.7rem] font-bold text-lapis-deep">
+              <Zap className="h-3 w-3 text-brass-deep" fill="currentColor" />+
+              {previousAwarded} Energi
             </span>
           )}
         </div>
@@ -175,19 +239,30 @@ function SubmissionCard({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             {PREDIKATS.map((p) => {
-              const selected = predikat === p;
+              const selected = predikat === p.label;
               return (
                 <button
-                  key={p}
+                  key={p.label}
                   type="button"
-                  onClick={() => setPredikat(selected ? "" : p)}
-                  className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  onClick={() => setPredikat(selected ? "" : p.label)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
                     selected
                       ? "border-brass bg-lapis text-parchment"
                       : "border-rule bg-ivory text-ink-soft hover:border-brass hover:text-lapis"
                   }`}
                 >
-                  {p}
+                  <span>{p.label}</span>
+                  {isTulisBebas && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[0.65rem] font-bold ${
+                        selected
+                          ? "bg-brass text-lapis-deep"
+                          : "bg-parchment text-brass-deep"
+                      }`}
+                    >
+                      {p.reward > 0 ? `+${p.reward}` : "0"}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -213,6 +288,18 @@ function SubmissionCard({
               className="ml-auto h-9 w-22 rounded-lg border border-rule bg-ivory px-2.5 text-center text-sm font-bold text-lapis outline-none focus:border-lapis"
             />
           </div>
+
+          {isTulisBebas && predikat && (
+            <p className="mt-1.5 text-[0.72rem] font-medium text-ink-soft">
+              {previewReward > previousAwarded
+                ? `Menyimpan predikat ${predikat} akan mencairkan +${previewReward - previousAwarded} Energi ke HP siswa.`
+                : previewReward < previousAwarded
+                  ? `Menurunkan predikat ke ${predikat} akan menyesuaikan saldo Energi siswa (${previewReward - previousAwarded} Energi).`
+                  : previewReward === 0
+                    ? `Predikat ${predikat} memberi 0 Energi (siswa dapat memperbaiki dan mengirim ulang).`
+                    : `Hadiah Energi (+${previousAwarded}) untuk kiriman ini sudah dicairkan sebelumnya.`}
+            </p>
+          )}
         </div>
 
         <div>
@@ -235,9 +322,17 @@ function SubmissionCard({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           {savedNotice ? (
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-lapis">
-              <Check className="h-3.5 w-3.5 text-brass-deep" strokeWidth={2.5} />
-              {savedNotice}
+            <p
+              className={`inline-flex items-start gap-1.5 text-xs font-semibold ${
+                savedNotice.kind === "warn" ? "text-terracotta-deep" : "text-lapis"
+              }`}
+            >
+              {savedNotice.kind === "warn" ? (
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.3} />
+              ) : (
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brass-deep" strokeWidth={2.5} />
+              )}
+              <span>{savedNotice.text}</span>
             </p>
           ) : (
             <span className="text-[0.7rem] text-ink-soft">
@@ -331,7 +426,7 @@ export default function KhatGradingTab({ submissions, onLocalGraded }: Props) {
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {filtered.map((item) => (
             <SubmissionCard
-              key={`${item.id}-${item.gradedAt ?? ""}`}
+              key={item.id}
               item={item}
               onLocalGraded={onLocalGraded}
             />

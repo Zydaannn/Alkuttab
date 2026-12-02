@@ -8,17 +8,17 @@ const STEPS = [
   {
     icon: BookOpen,
     title: "Pelajari Materi di Beranda",
-    text: "Buka bab yang aktif untuk membaca Mufrodat (dengan audio) dan Pola Kalimat, atau cari kosakata cepat di Bank Mufrodat.",
+    text: "Buka bab yang aktif untuk membaca Mufrodat (dengan audio) dan 10 Tingkat Pola Kalimat, atau cari kosakata cepat di Bank Mufrodat.",
   },
   {
     icon: PenLine,
-    title: "Latihan Kuis & Isi Energi di Papan Khat",
-    text: "Buka menu Latihan untuk mengerjakan Kuis (hadiah Energi 1× per soal) dan berlatih menulis di Papan Khat. Untuk mengisi ulang +15 Energi kapan saja, kirim tulisanmu lewat tombol Kirim ke Guru.",
+    title: "Latihan Kuis & PR Tulis Bebas",
+    text: "Di menu Latihan, kumpulkan Energi lewat Kuis (1× per soal) serta kirim PR Mode Tulis Bebas di Papan Khat—Energi cair otomatis setelah dinilai guru (Mumtaz +10, Jayyid Jiddan +5).",
   },
   {
     icon: Gamepad2,
     title: "Bermain di Menu Game",
-    text: "Gunakan Energimu untuk menyusun kalimat di Jisr Al-Kalam — bisa berlatih sendiri (Mode Solo) atau bertanding 4 tim bersama kelas (Mode Duel Kelas).",
+    text: "Gunakan Energimu untuk menyusun kalimat di Jisr Al-Kalam melalui mode Uji Mandiri atau bertanding 4 tim bersama kelas di Tantangan Kelas.",
   },
 ];
 

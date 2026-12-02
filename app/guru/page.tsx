@@ -108,6 +108,7 @@ export default function GuruPage() {
         id: local.id,
         studentId: local.studentId ?? "local",
         studentName: local.studentName,
+        mode: local.mode ?? (local.wordTarget === "Tulis Bebas" ? "bebas" : "contoh"),
         wordTarget: local.wordTarget || "Tulis Bebas",
         note: local.note,
         imageDataUrl: local.imageDataUrl,
@@ -115,6 +116,7 @@ export default function GuruPage() {
         grade: local.grade ?? "",
         feedback: local.feedback ?? "",
         gradedAt: local.gradedAt,
+        energyAwarded: typeof local.energyAwarded === "number" ? local.energyAwarded : 0,
       });
     }
 
