@@ -36,9 +36,13 @@ export default function LatihanView() {
   const { student, loaded } = useStudent();
 
   const activeChapters = CHAPTERS.filter((c) => c.status === "active");
-  const [selectedSlug, setSelectedSlug] = useState(
-    activeChapters[0]?.slug ?? CHAPTERS[0]?.slug ?? "hiwayati"
-  );
+  const babFromUrl = searchParams.get("bab");
+  const initialSlug =
+    activeChapters.find((c) => c.slug === babFromUrl)?.slug ??
+    activeChapters[0]?.slug ??
+    CHAPTERS[0]?.slug ??
+    "hiwayati";
+  const [selectedSlug, setSelectedSlug] = useState(initialSlug);
   const tabFromUrl = parseTab(searchParams.get("tab"));
   const [activeTab, setActiveTab] = useState<LatihanTabId>(tabFromUrl);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -46,6 +50,20 @@ export default function LatihanView() {
   useEffect(() => {
     setActiveTab(tabFromUrl);
   }, [tabFromUrl]);
+
+  useEffect(() => {
+    if (babFromUrl && activeChapters.some((c) => c.slug === babFromUrl)) {
+      setSelectedSlug(babFromUrl);
+    }
+  }, [babFromUrl, activeChapters]);
+
+  const selectChapter = (slug: string) => {
+    setSelectedSlug(slug);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("bab", slug);
+    const qs = params.toString();
+    router.replace(qs ? `/latihan?${qs}` : "/latihan", { scroll: false });
+  };
 
   useEffect(() => {
     if (loaded && !student) {
@@ -143,22 +161,34 @@ export default function LatihanView() {
         )}
       </header>
 
-      {/* Pemilih bab otomatis tampil bila nanti ada lebih dari 1 bab aktif */}
+      {/* Pemilih bab latihan (Bab 1, Bab 2, Bab 3) */}
       {activeChapters.length > 1 && (
-        <div className="mt-4 flex flex-wrap gap-2" aria-label="Pilih bab latihan">
+        <div
+          role="group"
+          aria-label="Pilih bab latihan"
+          className="mt-4 flex flex-wrap items-center gap-2"
+        >
           {activeChapters.map((ch) => {
             const current = ch.slug === chapter?.slug;
             return (
               <button
                 key={ch.id}
                 type="button"
-                onClick={() => setSelectedSlug(ch.slug)}
-                className={`min-h-11 rounded-full border px-4 transition-colors ${
+                aria-pressed={current}
+                onClick={() => selectChapter(ch.slug)}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-1 transition-colors ${
                   current
-                    ? "border-lapis bg-lapis text-parchment"
+                    ? "border-lapis bg-lapis text-parchment shadow-xs"
                     : "border-rule bg-ivory text-lapis hover:border-brass"
                 }`}
               >
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[0.7rem] font-bold ${
+                    current ? "bg-brass text-lapis-deep" : "bg-parchment text-brass-deep"
+                  }`}
+                >
+                  Bab {ch.number}
+                </span>
                 <span lang="ar" dir="rtl" className="text-2xl font-bold leading-loose">
                   {ch.titleArabic}
                 </span>
@@ -175,10 +205,12 @@ export default function LatihanView() {
         className="mt-5"
       >
         {activeTab === "kuis" && chapter && (
-          <QuizTab chapterId={chapter.id} questions={chapter.quiz} />
+          <QuizTab key={chapter.id} chapterId={chapter.id} questions={chapter.quiz} />
         )}
 
-        {activeTab === "papan-khat" && chapter && <KhatBoard words={chapter.mufrodat} />}
+        {activeTab === "papan-khat" && chapter && (
+          <KhatBoard key={chapter.id} words={chapter.mufrodat} />
+        )}
       </div>
 
       <GuideModal

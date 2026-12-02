@@ -8,7 +8,7 @@ const STEPS = [
   {
     icon: BookOpen,
     title: "Pelajari Materi di Beranda",
-    text: "Buka bab yang aktif untuk membaca Mufrodat (dengan audio) dan 10 Tingkat Pola Kalimat, atau cari kosakata cepat di Bank Mufrodat.",
+    text: "Buka bab yang aktif untuk membaca Mufrodat (dengan audio) dan 10 Tingkat Pola Kalimat, atau cari kosakata cepat di Kamus Saku.",
   },
   {
     icon: PenLine,

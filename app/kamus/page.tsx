@@ -8,25 +8,52 @@ import AppShell from "@/components/AppShell";
 import EnergyBadge from "@/components/EnergyBadge";
 import GuideModal from "@/components/GuideModal";
 import { CHAPTERS, type MufrodatItem } from "@/data/chapters";
+import { GENERAL_VOCABULARY, type GeneralVocabCategory } from "@/data/general-vocabulary";
 import { normalizeArabic } from "@/lib/arabic";
 import { markGuideSeen } from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 import { useStudent } from "@/lib/useStudent";
 
+type KamusFilterId = "semua" | "bab-1" | "bab-2" | "bab-3" | "umum";
+
 interface DictionaryEntry extends MufrodatItem {
-  chapterId: string;
-  chapterNumber: number;
-  chapterArabic: string;
+  categoryKey: Exclude<KamusFilterId, "semua">;
+  badgeLabel: string;
+  subcategory?: GeneralVocabCategory;
 }
 
-const ALL_ENTRIES: DictionaryEntry[] = CHAPTERS.flatMap((chapter) =>
-  chapter.mufrodat.map((item) => ({
+const CHAPTER_ENTRIES: DictionaryEntry[] = CHAPTERS.flatMap((chapter) => {
+  const categoryKey =
+    chapter.number === 1 ? "bab-1" : chapter.number === 2 ? "bab-2" : "bab-3";
+  return chapter.mufrodat.map((item) => ({
     ...item,
-    chapterId: chapter.id,
-    chapterNumber: chapter.number,
-    chapterArabic: chapter.titleArabic,
-  }))
-);
+    categoryKey,
+    badgeLabel: `Bab ${chapter.number}`,
+  }));
+});
+
+const GENERAL_ENTRIES: DictionaryEntry[] = GENERAL_VOCABULARY.map((item) => ({
+  ...item,
+  categoryKey: "umum",
+  badgeLabel: "Umum",
+  subcategory: item.subcategory,
+}));
+
+const ALL_ENTRIES: DictionaryEntry[] = [...CHAPTER_ENTRIES, ...GENERAL_ENTRIES];
+
+const FILTER_TABS: { id: KamusFilterId; label: string }[] = [
+  { id: "semua", label: "Semua" },
+  { id: "bab-1", label: "Bab 1 (Hobi)" },
+  { id: "bab-2", label: "Bab 2 (Jam)" },
+  { id: "bab-3", label: "Bab 3 (Keseharian)" },
+  { id: "umum", label: "Kosakata Umum (+30)" },
+];
+
+const GENERAL_SUBCATEGORIES: GeneralVocabCategory[] = [
+  "Sekolah",
+  "Orang & Rumah",
+  "Kata Sifat",
+];
 
 function SoundWave() {
   return (
@@ -49,6 +76,10 @@ export default function KamusPage() {
   const { student, loaded } = useStudent();
   const { playingId, errorId, toggle } = useSingleAudio();
   const [query, setQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<KamusFilterId>("semua");
+  const [activeSubcategory, setActiveSubcategory] = useState<GeneralVocabCategory | "semua">(
+    "semua"
+  );
   const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
@@ -59,17 +90,28 @@ export default function KamusPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim();
-    if (!q) return ALL_ENTRIES;
     const qLower = q.toLowerCase();
-    const qArabic = normalizeArabic(q);
+    const qArabic = q ? normalizeArabic(q) : "";
 
     return ALL_ENTRIES.filter((entry) => {
+      if (activeFilter !== "semua" && entry.categoryKey !== activeFilter) {
+        return false;
+      }
+      if (
+        activeFilter === "umum" &&
+        activeSubcategory !== "semua" &&
+        entry.subcategory !== activeSubcategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
       if (entry.meaning.toLowerCase().includes(qLower)) return true;
       if (entry.transliteration.toLowerCase().includes(qLower)) return true;
+      if (entry.subcategory?.toLowerCase().includes(qLower)) return true;
       if (qArabic && normalizeArabic(entry.arabic).includes(qArabic)) return true;
       return false;
     });
-  }, [query]);
+  }, [query, activeFilter, activeSubcategory]);
 
   if (!loaded || !student) {
     return <div className="min-h-svh" aria-busy="true" />;
@@ -100,16 +142,86 @@ export default function KamusPage() {
           >
             المُعْجَمُ
           </h1>
-          <span className="text-lg font-bold text-terracotta-deep">Bank Mufrodat</span>
+          <span className="text-lg font-bold text-terracotta-deep">Kamus Saku</span>
         </div>
         <p className="mt-1 max-w-[60ch] text-sm leading-relaxed text-ink-soft sm:text-base">
-          Cari kosakata dengan arti Indonesia atau huruf Arab, lalu dengarkan pelafalannya.
+          Kamus pegangan lintas bab dan kosakata umum. Pilih kategori atau cari dengan arti
+          Indonesia maupun huruf Arab, lalu dengarkan pelafalannya.
         </p>
         <div aria-hidden className="mt-4 h-px w-24 bg-brass" />
       </header>
 
+      {/* Filter Kategori Berbentuk Pill (rapi di layar HP 360px–430px) */}
+      <div className="mt-6">
+        <div
+          role="tablist"
+          aria-label="Filter kategori Kamus Saku"
+          className="flex flex-wrap gap-2"
+        >
+          {FILTER_TABS.map((tab) => {
+            const selected = activeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setActiveFilter(tab.id);
+                  if (tab.id !== "umum") setActiveSubcategory("semua");
+                }}
+                className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                  selected
+                    ? "border-lapis bg-lapis text-parchment shadow-xs"
+                    : "border-rule bg-ivory text-lapis hover:border-brass hover:bg-parchment-deep/50"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Sub-filter khusus Kosakata Umum */}
+        {activeFilter === "umum" && (
+          <div
+            aria-label="Subkategori Kosakata Umum"
+            className="mt-3 flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveSubcategory("semua")}
+              className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                activeSubcategory === "semua"
+                  ? "border-brass bg-brass/20 text-lapis-deep"
+                  : "border-rule bg-parchment text-ink-soft hover:border-brass hover:text-lapis"
+              }`}
+            >
+              Semua Umum
+            </button>
+            {GENERAL_SUBCATEGORIES.map((sub) => {
+              const selected = activeSubcategory === sub;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setActiveSubcategory(sub)}
+                  className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                    selected
+                      ? "border-brass bg-brass/20 text-lapis-deep"
+                      : "border-rule bg-parchment text-ink-soft hover:border-brass hover:text-lapis"
+                  }`}
+                >
+                  {sub}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Kotak Pencarian Cepat */}
-      <div className="mt-7">
+      <div className="mt-4">
         <label htmlFor="kamus-search" className="sr-only">
           Cari kosakata Arab atau arti Indonesia
         </label>
@@ -124,7 +236,7 @@ export default function KamusPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari arti Indonesia (mis. membaca) atau kata Arab (mis. الرسم)..."
+            placeholder="Cari arti Indonesia (mis. sarapan) atau kata Arab (mis. الساعة)..."
             className="h-13 w-full rounded-xl border border-rule bg-ivory pl-12 pr-12 text-sm text-ink shadow-[0_1px_0_rgb(255_255_255)_inset,0_1px_2px_rgb(30_27_24/0.06)] outline-none transition-colors focus:border-lapis focus:ring-2 focus:ring-lapis/20 sm:text-base"
           />
           {query && (
@@ -156,7 +268,11 @@ export default function KamusPage() {
           </p>
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={() => {
+              setQuery("");
+              setActiveFilter("semua");
+              setActiveSubcategory("semua");
+            }}
             className="btn-paper mt-5"
           >
             Tampilkan semua kosakata
@@ -170,16 +286,16 @@ export default function KamusPage() {
 
             return (
               <li
-                key={`${item.chapterId}-${item.id}`}
-                className={`paper p-5 transition-[border-color,box-shadow] duration-200 ${
+                key={`${item.categoryKey}-${item.id}`}
+                className={`paper p-4 transition-[border-color,box-shadow] duration-200 sm:p-5 ${
                   isPlaying
                     ? "border-brass ring-2 ring-brass/30 shadow-[var(--shadow-paper-lift)]"
                     : "hover:border-brass/70"
                 }`}
               >
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => toggle(item.id, item.audioPath)}
@@ -209,8 +325,14 @@ export default function KamusPage() {
                       </button>
 
                       <span className="rounded-full border border-rule bg-parchment px-2.5 py-0.5 text-[0.7rem] font-semibold text-brass-deep">
-                        Bab {item.chapterNumber}
+                        {item.badgeLabel}
                       </span>
+
+                      {item.subcategory && (
+                        <span className="rounded-full border border-plum/30 bg-plum/10 px-2.5 py-0.5 text-[0.7rem] font-semibold text-plum">
+                          {item.subcategory}
+                        </span>
+                      )}
                     </div>
 
                     <p className="mt-3 text-base font-bold text-ink">{item.meaning}</p>
@@ -231,7 +353,7 @@ export default function KamusPage() {
                     role="alert"
                     className="mt-3 rounded-lg bg-terracotta/10 px-3 py-1.5 text-xs font-medium text-terracotta-deep"
                   >
-                    Audio gagal diputar. Pastikan suara perangkat aktif lalu coba lagi.
+                    Audio belum tersedia. Pastikan suara perangkat aktif lalu coba lagi.
                   </p>
                 )}
               </li>

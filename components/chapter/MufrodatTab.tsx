@@ -1,24 +1,47 @@
 "use client";
 
 import {
+  AlarmClock,
   Anchor,
+  Armchair,
+  Bed,
   Bike,
   BookOpen,
+  Bus,
+  CalendarDays,
   Camera,
   ChefHat,
   CircleDot,
+  Clock,
+  Droplets,
+  Home,
+  Hourglass,
   Luggage,
+  MinusCircle,
+  Moon,
+  NotebookPen,
   Palette,
   PenLine,
+  School,
+  Shirt,
+  ShowerHead,
   Square,
+  Sun,
+  Sunrise,
+  Sunset,
+  Target,
+  Timer,
+  Utensils,
   Volume2,
   Waves,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { MufrodatItem } from "@/data/chapters";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 
 const ITEM_ICONS: Record<string, LucideIcon> = {
+  // Bab 1
   "muf-01": BookOpen,
   "muf-02": PenLine,
   "muf-03": Palette,
@@ -29,9 +52,50 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   "muf-08": Bike,
   "muf-09": Anchor,
   "muf-10": Luggage,
+  // Bab 2
+  "as-saah-01": Clock,
+  "as-saah-02": Hourglass,
+  "as-saah-03": Timer,
+  "as-saah-04": Clock,
+  "as-saah-05": Clock,
+  "as-saah-06": Target,
+  "as-saah-07": MinusCircle,
+  "as-saah-08": Sunrise,
+  "as-saah-09": Sun,
+  "as-saah-10": Sunset,
+  "as-saah-11": Moon,
+  "as-saah-12": Sunrise,
+  "as-saah-13": Hourglass,
+  "as-saah-14": Zap,
+  "as-saah-15": AlarmClock,
+  "as-saah-16": CalendarDays,
+  // Bab 3
+  "yaumiyyat-01": Sunrise,
+  "yaumiyyat-02": Droplets,
+  "yaumiyyat-03": Moon,
+  "yaumiyyat-04": ShowerHead,
+  "yaumiyyat-05": Shirt,
+  "yaumiyyat-06": Utensils,
+  "yaumiyyat-07": Utensils,
+  "yaumiyyat-08": Utensils,
+  "yaumiyyat-09": Utensils,
+  "yaumiyyat-10": Bus,
+  "yaumiyyat-11": School,
+  "yaumiyyat-12": Home,
+  "yaumiyyat-13": Armchair,
+  "yaumiyyat-14": BookOpen,
+  "yaumiyyat-15": NotebookPen,
+  "yaumiyyat-16": Bed,
 };
 
-const ARABIC_NUMERALS = ["١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩", "١٠"];
+const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+
+function toArabicNumeral(num: number): string {
+  return String(num)
+    .split("")
+    .map((d) => ARABIC_DIGITS[Number(d)] ?? d)
+    .join("");
+}
 
 function SoundWave() {
   return (
@@ -72,7 +136,7 @@ export default function MufrodatTab({ items }: Props) {
           const Icon = ITEM_ICONS[item.id] ?? BookOpen;
           const isPlaying = playingId === item.id;
           const hasError = errorId === item.id;
-          const numeral = ARABIC_NUMERALS[idx] ?? String(idx + 1);
+          const numeral = toArabicNumeral(idx + 1);
 
           return (
             <li
@@ -161,7 +225,7 @@ export default function MufrodatTab({ items }: Props) {
                   role="alert"
                   className="mt-3 rounded-lg bg-terracotta/10 px-3 py-1.5 text-xs font-medium text-terracotta-deep"
                 >
-                  Audio tidak dapat diputar. Pastikan suara perangkat aktif lalu coba lagi.
+                  Audio belum tersedia. Pastikan suara perangkat aktif lalu coba lagi.
                 </p>
               )}
             </li>

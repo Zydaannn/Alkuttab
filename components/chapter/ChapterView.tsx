@@ -196,7 +196,7 @@ export default function ChapterView({ chapter }: Props) {
               <strong className="font-semibold text-lapis">Latihan</strong>.
             </p>
             <Link
-              href="/latihan"
+              href={`/latihan?bab=${chapter.slug}`}
               className="btn-paper shrink-0"
             >
               Buka Latihan

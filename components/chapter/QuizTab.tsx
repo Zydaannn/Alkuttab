@@ -449,7 +449,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
                 role="alert"
                 className="mt-2 text-xs font-medium text-terracotta-deep"
               >
-                Audio gagal diputar. Pastikan suara perangkat aktif lalu coba lagi.
+                Audio belum tersedia. Pastikan suara perangkat aktif lalu coba lagi.
               </p>
             )}
 

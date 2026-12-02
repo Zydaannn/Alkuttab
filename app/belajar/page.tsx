@@ -9,10 +9,12 @@ import ChapterCard from "@/components/ChapterCard";
 import EnergyBadge from "@/components/EnergyBadge";
 import GuideModal from "@/components/GuideModal";
 import { CHAPTERS } from "@/data/chapters";
+import { GENERAL_VOCABULARY } from "@/data/general-vocabulary";
 import { hasSeenGuide, markGuideSeen } from "@/lib/student";
 import { useStudent } from "@/lib/useStudent";
 
-const TOTAL_MUFRODAT = CHAPTERS.reduce((sum, ch) => sum + ch.mufrodat.length, 0);
+const TOTAL_MUFRODAT =
+  CHAPTERS.reduce((sum, ch) => sum + ch.mufrodat.length, 0) + GENERAL_VOCABULARY.length;
 
 export default function BelajarPage() {
   const router = useRouter();
@@ -56,7 +58,7 @@ export default function BelajarPage() {
 
       {/* 3 Kartu Bab */}
       <ul
-        className="rise mt-10 grid gap-4 md:grid-cols-[1.35fr_1fr_1fr] md:items-stretch md:gap-5"
+        className="rise mt-10 grid gap-4 md:grid-cols-3 md:items-stretch md:gap-5"
         style={{ animationDelay: "120ms" }}
       >
         {CHAPTERS.map((c) => (
@@ -68,7 +70,7 @@ export default function BelajarPage() {
         ))}
       </ul>
 
-      {/* 1 Kartu Lebar: Bank Mufrodat (المُعْجَمُ) */}
+      {/* 1 Kartu Lebar: Kamus Saku (المُعْجَمُ) */}
       <div className="rise mt-5" style={{ animationDelay: "180ms" }}>
         <Link
           href="/kamus"
@@ -110,11 +112,11 @@ export default function BelajarPage() {
                     المُعْجَمُ
                   </h2>
                   <span className="text-sm font-bold text-terracotta-deep">
-                    Bank Mufrodat
+                    Kamus Saku
                   </span>
                 </div>
                 <p className="mt-0.5 max-w-[54ch] text-sm leading-relaxed text-ink-soft">
-                  Kamus cepat seluruh kosakata lintas bab lengkap dengan pencarian instan dan
+                  Kamus pegangan lintas bab dan kosakata umum lengkap dengan pencarian instan dan
                   audio pelafalan ({TOTAL_MUFRODAT} kata tersedia).
                 </p>
               </div>
