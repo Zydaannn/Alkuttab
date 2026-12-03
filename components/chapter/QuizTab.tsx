@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -22,6 +22,7 @@ import { rewardQuizEnergy } from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 import { useStudent } from "@/lib/useStudent";
 import ArabicKeyboard from "./ArabicKeyboard";
+import TeacherBadge from "./TeacherBadge";
 
 interface Props {
   chapterId: string;
@@ -37,7 +38,9 @@ export default function QuizTab({ chapterId, questions }: Props) {
   const { student } = useStudent();
   const { playingId, errorId, toggle: toggleAudio, stop: stopAudio } = useSingleAudio();
 
-  const [index, setIndex] = useState(0);
+  const [rawIndex, setIndex] = useState(0);
+  // Jika guru menghapus soal saat siswa sedang mengerjakan, indeks dijaga tetap valid.
+  const index = Math.min(rawIndex, Math.max(0, questions.length - 1));
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const [typedText, setTypedText] = useState("");
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -63,6 +66,23 @@ export default function QuizTab({ chapterId, questions }: Props) {
 
   const completedKeys = student?.completedQuizKeys ?? [];
   const question = questions[index];
+  const currentQuestionId = question?.id ?? null;
+
+  // Reset input & feedback otomatis ketika soal berganti (termasuk saat guru menghapus soal secara realtime).
+  const [trackedQuestionId, setTrackedQuestionId] = useState<string | null>(currentQuestionId);
+  if (currentQuestionId !== trackedQuestionId) {
+    setTrackedQuestionId(currentQuestionId);
+    setSelectedIndices([]);
+    setTypedText("");
+    setSelectedOption(null);
+    setShowHint(false);
+    setPasteBlockedNotice(false);
+    setFeedback({ status: "idle" });
+  }
+
+  useEffect(() => {
+    stopAudio();
+  }, [currentQuestionId, stopAudio]);
 
   if (!question) {
     return (
@@ -212,10 +232,11 @@ export default function QuizTab({ chapterId, questions }: Props) {
       {/* Navigasi nomor soal & progres */}
       <div className="paper p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-lapis px-3 py-1 text-xs font-semibold text-parchment">
               Indikator {question.indicator} · {question.indicatorLabel}
             </span>
+            {question.source === "teacher" && <TeacherBadge />}
             <span className="text-xs font-semibold text-ink-soft tabular-nums">
               Soal {index + 1}/{questions.length}
             </span>
@@ -243,7 +264,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
                 aria-selected={current}
                 aria-label={`Soal ${idx + 1}${done ? ", sudah dikuasai" : ""}`}
                 onClick={() => goToQuestion(idx)}
-                className={`flex h-10 min-w-10 items-center justify-center rounded-lg border text-xs font-bold tabular-nums transition-colors ${
+                className={`relative flex h-10 min-w-10 items-center justify-center rounded-lg border text-xs font-bold tabular-nums transition-colors ${
                   current
                     ? "border-lapis bg-lapis text-parchment shadow-xs"
                     : done
@@ -252,6 +273,13 @@ export default function QuizTab({ chapterId, questions }: Props) {
                 }`}
               >
                 {done && !current ? <Check className="h-4 w-4 text-brass-deep" strokeWidth={2.5} /> : idx + 1}
+                {q.source === "teacher" && (
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-brass"
+                    title="Materi Guru"
+                  />
+                )}
               </button>
             );
           })}

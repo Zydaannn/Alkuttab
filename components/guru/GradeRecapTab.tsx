@@ -23,6 +23,8 @@ import type {
 interface Props {
   students: RemoteStudentRecord[];
   submissions: RemoteKhatSubmission[];
+  /** Total soal kuis aktif di kelas ini (soal bawaan + soal tambahan CMS guru). */
+  classTotalQuestions?: number;
 }
 
 interface KhatSummary {
@@ -234,7 +236,11 @@ function getLocalDateStamp(): string {
   return `${y}-${m}-${d}`;
 }
 
-export default function GradeRecapTab({ students, submissions }: Props) {
+export default function GradeRecapTab({
+  students,
+  submissions,
+  classTotalQuestions,
+}: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [infoOpen, setInfoOpen] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -264,7 +270,10 @@ export default function GradeRecapTab({ students, submissions }: Props) {
     }
 
     const consumedSubmissionIds = new Set<string>();
-    const defaultTotalQuestions = students[0]?.totalQuestions ?? 10;
+    const defaultTotalQuestions =
+      classTotalQuestions && classTotalQuestions > 0
+        ? classTotalQuestions
+        : students[0]?.totalQuestions ?? 30;
 
     const studentRows: RecapRow[] = students.map((s) => {
       const matched = new Map<string, RemoteKhatSubmission>();
@@ -281,12 +290,16 @@ export default function GradeRecapTab({ students, submissions }: Props) {
         }
       }
 
+      const safeTotal = Math.max(1, s.totalQuestions || defaultTotalQuestions);
+      const safeCorrect = Math.min(Math.max(0, s.correctCount), safeTotal);
+      const safeScore = Math.min(100, Math.max(0, s.quizScore));
+
       return {
         studentId: s.studentId,
         name: s.name,
-        quizScore: s.quizScore,
-        correctCount: s.correctCount,
-        totalQuestions: s.totalQuestions,
+        quizScore: safeScore,
+        correctCount: safeCorrect,
+        totalQuestions: safeTotal,
         khat: summarizeStudentKhat(Array.from(matched.values())),
         energy: s.energy,
         lastActive: s.lastActive,
@@ -337,7 +350,7 @@ export default function GradeRecapTab({ students, submissions }: Props) {
     });
 
     return [...studentRows, ...orphanRows];
-  }, [students, submissions]);
+  }, [students, submissions, classTotalQuestions]);
 
   const totalStudents = rows.length;
   const avgQuizScore =

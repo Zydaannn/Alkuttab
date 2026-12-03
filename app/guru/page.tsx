@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BookPlus,
   Check,
+  Copy,
   GraduationCap,
   LogOut,
   PenLine,
   Radio,
+  School,
   Swords,
   Table2,
   Trash2,
@@ -18,13 +21,29 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import AlkuttabLogo from "@/components/AlkuttabLogo";
 import AppShell, { type NavItem } from "@/components/AppShell";
+import ContentManagerTab from "@/components/guru/ContentManagerTab";
 import GradeRecapTab from "@/components/guru/GradeRecapTab";
 import JisrHostTab from "@/components/guru/JisrHostTab";
 import KhatGradingTab from "@/components/guru/KhatGradingTab";
 import LiveMonitorTab from "@/components/guru/LiveMonitorTab";
+import TeacherGate from "@/components/guru/TeacherGate";
 import {
-  clearAllTestDataInFirebase,
+  DEFAULT_TEACHER_CLASS,
+  isDefaultClassCode,
+  resolveClassCode,
+  type TeacherClassSession,
+} from "@/lib/classes";
+import {
+  collectClassQuizKeys,
+  computeQuizProgress,
+  type TeacherMaterials,
+} from "@/lib/classMaterials";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import {
+  clearClassTestDataInFirebase,
+  subscribeAllClassMaterials,
   subscribeStudents,
   subscribeSubmissions,
   type RemoteKhatSubmission,
@@ -33,6 +52,7 @@ import {
 import {
   clearLocalCanvasSubmissions,
   getCanvasSubmissions,
+  getTeacherClass,
   isTeacherAuthenticated,
   setTeacherAuthenticated,
 } from "@/lib/student";
@@ -60,10 +80,17 @@ const TABS: TabDef[] = [
 export default function GuruPage() {
   const router = useRouter();
   const [ok, setOk] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [teacherClass, setTeacherClassState] =
+    useState<TeacherClassSession>(DEFAULT_TEACHER_CLASS);
+  const [codeCopied, setCodeCopied] = useState(false);
   const [tab, setTab] = useState<GuruTabId>("live");
 
   const [students, setStudents] = useState<RemoteStudentRecord[]>([]);
   const [remoteSubmissions, setRemoteSubmissions] = useState<RemoteKhatSubmission[]>([]);
+  const [classMaterialsBySlug, setClassMaterialsBySlug] = useState<
+    Record<string, TeacherMaterials>
+  >({});
   const [studentsConnected, setStudentsConnected] = useState(false);
   const [submissionsConnected, setSubmissionsConnected] = useState(false);
   const [localVersion, setLocalVersion] = useState(0);
@@ -76,13 +103,14 @@ export default function GuruPage() {
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isTeacherAuthenticated()) {
-      router.replace("/");
-      return;
+    // Sesi lama (sebelum v3) tanpa data kelas otomatis dibaca sebagai kelas DEFAULT.
+    if (isTeacherAuthenticated()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTeacherClassState(getTeacherClass());
+      setOk(true);
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOk(true);
-  }, [router]);
+    setAuthChecked(true);
+  }, []);
 
   useEffect(() => {
     if (!ok) return;
@@ -100,6 +128,19 @@ export default function GuruPage() {
     };
   }, [ok]);
 
+  const activeClassCode = teacherClass.code;
+
+  useEffect(() => {
+    if (!ok) return;
+    const unsubMaterials = subscribeAllClassMaterials(activeClassCode, (bySlug) => {
+      setClassMaterialsBySlug(bySlug);
+    });
+    return () => {
+      unsubMaterials();
+      setClassMaterialsBySlug({});
+    };
+  }, [ok, activeClassCode]);
+
   const mergedSubmissions = useMemo<RemoteKhatSubmission[]>(() => {
     const map = new Map<string, RemoteKhatSubmission>();
 
@@ -108,6 +149,7 @@ export default function GuruPage() {
         id: local.id,
         studentId: local.studentId ?? "local",
         studentName: local.studentName,
+        classCode: resolveClassCode(local.classCode),
         mode: local.mode ?? (local.wordTarget === "Tulis Bebas" ? "bebas" : "contoh"),
         wordTarget: local.wordTarget || "Tulis Bebas",
         note: local.note,
@@ -130,9 +172,68 @@ export default function GuruPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteSubmissions, localVersion]);
 
-  if (!ok) return <div className="min-h-svh" aria-busy="true" />;
+  // ── Total soal kuis aktif di kelas (bawaan + CMS guru) ──
+  const validClassQuizKeys = useMemo(
+    () => collectClassQuizKeys(classMaterialsBySlug),
+    [classMaterialsBySlug]
+  );
 
-  const ungradedCount = mergedSubmissions.filter(
+  // ── Isolasi per kelas: hanya siswa & kiriman milik kelas aktif yang tampil ──
+  const classStudents = useMemo<RemoteStudentRecord[]>(
+    () =>
+      students
+        .filter((s) => resolveClassCode(s.classCode) === activeClassCode)
+        .map((s) => {
+          const progress = computeQuizProgress(s.completedQuizKeys, validClassQuizKeys, {
+            correctCount: s.correctCount,
+            totalQuestions: s.totalQuestions,
+          });
+          return {
+            ...s,
+            correctCount: progress.correctCount,
+            totalQuestions: progress.totalQuestions,
+            quizScore: progress.quizScore,
+          };
+        }),
+    [students, activeClassCode, validClassQuizKeys]
+  );
+
+  // Isolasi langsung via `sub.classCode` (kiriman lama tanpa `classCode` dinormalkan ke "DEFAULT").
+  const classSubmissions = useMemo<RemoteKhatSubmission[]>(
+    () =>
+      mergedSubmissions.filter(
+        (sub) => resolveClassCode(sub.classCode) === activeClassCode
+      ),
+    [mergedSubmissions, activeClassCode]
+  );
+
+  if (!authChecked) return <div className="min-h-svh" aria-busy="true" />;
+
+  if (!ok) {
+    return (
+      <main className="relative mx-auto flex min-h-svh w-full max-w-md flex-col justify-center px-4 py-10">
+        <div className="mb-6 flex justify-center">
+          <AlkuttabLogo size="md" href="/" />
+        </div>
+        <div className="paper p-6 sm:p-7">
+          <TeacherGate
+            onSuccess={() => {
+              setTeacherClassState(getTeacherClass());
+              setOk(true);
+            }}
+          />
+        </div>
+        <Link
+          href="/"
+          className="mx-auto mt-5 inline-flex min-h-11 items-center px-3 text-sm font-semibold text-ink-soft hover:text-lapis"
+        >
+          Kembali ke Halaman Depan
+        </Link>
+      </main>
+    );
+  }
+
+  const ungradedCount = classSubmissions.filter(
     (s) => !s.grade && !s.feedback
   ).length;
   const isLive = studentsConnected || submissionsConnected;
@@ -140,6 +241,12 @@ export default function GuruPage() {
   const logout = () => {
     setTeacherAuthenticated(false);
     router.replace("/");
+  };
+
+  const handleCopyCode = async () => {
+    const copied = await copyTextToClipboard(teacherClass.code);
+    setCodeCopied(copied);
+    if (copied) window.setTimeout(() => setCodeCopied(false), 2200);
   };
 
   const closeCleanupModal = () => {
@@ -153,8 +260,16 @@ export default function GuruPage() {
     setCleaning(true);
     setCleanupNotice(null);
     try {
-      const okRemote = await clearAllTestDataInFirebase();
-      clearLocalCanvasSubmissions();
+      const roomCode =
+        typeof window !== "undefined"
+          ? window.sessionStorage.getItem("alkuttab_teacher_room_code")
+          : null;
+      const okRemote = await clearClassTestDataInFirebase({
+        studentIds: classStudents.map((s) => s.studentId),
+        submissionIds: classSubmissions.map((s) => s.id),
+        roomCode,
+      });
+      clearLocalCanvasSubmissions(activeClassCode);
       if (typeof window !== "undefined") {
         window.sessionStorage.removeItem("alkuttab_teacher_room_code");
       }
@@ -164,7 +279,7 @@ export default function GuruPage() {
       setCleanupKeyword("");
       setCleanupNotice(
         okRemote
-          ? "Seluruh data uji coba di Firebase dan perangkat ini berhasil dibersihkan. Siap untuk sesi kelas baru!"
+          ? "Data uji coba kelas ini di Firebase dan perangkat ini berhasil dibersihkan. Siap untuk sesi kelas baru!"
           : "Data lokal dibersihkan, namun penghapusan di Firebase gagal (periksa koneksi internet)."
       );
     } finally {
@@ -176,6 +291,7 @@ export default function GuruPage() {
     <AppShell
       nav={GURU_NAV}
       logoHref="/guru"
+      hideClassBadge
       topRight={
         <div className="flex items-center gap-2">
           <span
@@ -209,8 +325,8 @@ export default function GuruPage() {
             Ruang Guru
           </h1>
           <p className="mt-2 max-w-[56ch] text-ink-soft">
-            Pantau kelas, nilai tulisan Papan Khat, jalankan Jisr Al-Kalam, dan rekap
-            nilai dari satu tempat.
+            Pantau kelas, nilai tulisan Papan Khat, jalankan Jisr Al-Kalam, kelola materi
+            tambahan, dan rekap nilai dari satu tempat.
           </p>
           <div aria-hidden className="mt-5 h-px w-24 bg-brass" />
         </div>
@@ -228,6 +344,54 @@ export default function GuruPage() {
           Bersihkan Data Uji Coba
         </button>
       </div>
+
+      {/* Lencana Kode Kelas Aktif */}
+      <section
+        aria-label="Kode kelas aktif"
+        className="rise mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-brass/60 bg-ivory px-4 py-3.5 shadow-[var(--shadow-paper)] sm:px-5"
+        style={{ animationDelay: "60ms" }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-lapis text-brass">
+            <School className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[0.7rem] font-bold uppercase tracking-wider text-brass-deep">
+              Kode Kelas Aktif
+            </p>
+            <p className="truncate text-base font-bold text-lapis">{teacherClass.name}</p>
+            <p className="text-xs text-ink-soft">
+              {teacherClass.teacherName
+                ? `Guru: ${teacherClass.teacherName}`
+                : isDefaultClassCode(teacherClass.code)
+                  ? "Siswa cukup mengosongkan kolom Kode Kelas."
+                  : "Bagikan kode ini ke siswa."}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className="rounded-xl border border-rule bg-parchment px-3.5 py-2 font-mono text-lg font-bold tracking-[0.25em] text-lapis select-all"
+            aria-label={`Kode kelas ${teacherClass.code.split("").join(" ")}`}
+          >
+            {teacherClass.code}
+          </span>
+          <button type="button" onClick={handleCopyCode} className="btn-paper shrink-0 !px-3.5">
+            {codeCopied ? (
+              <>
+                <Check className="h-4 w-4 text-brass-deep" strokeWidth={2.4} />
+                Tersalin
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" strokeWidth={1.9} />
+                Salin Kode
+              </>
+            )}
+          </button>
+        </div>
+      </section>
 
       {cleanupNotice && (
         <div
@@ -298,14 +462,14 @@ export default function GuruPage() {
       >
         {tab === "live" && (
           <LiveMonitorTab
-            students={students}
-            submissionCount={mergedSubmissions.length}
+            students={classStudents}
+            submissionCount={classSubmissions.length}
           />
         )}
 
         {tab === "khat" && (
           <KhatGradingTab
-            submissions={mergedSubmissions}
+            submissions={classSubmissions}
             onLocalGraded={() => setLocalVersion((v) => v + 1)}
           />
         )}
@@ -314,33 +478,13 @@ export default function GuruPage() {
 
         {tab === "rekap" && (
           <GradeRecapTab
-            students={students}
-            submissions={mergedSubmissions}
+            students={classStudents}
+            submissions={classSubmissions}
+            classTotalQuestions={validClassQuizKeys.size}
           />
         )}
 
-        {tab === "materi" && (
-          <div className="mx-auto flex max-w-lg flex-col items-center py-8 text-center">
-            <span
-              className="grid h-16 w-16 place-items-center rounded-full text-lapis"
-              style={{
-                background: "radial-gradient(circle at 35% 30%, #fffaf0, #f1e2c4)",
-                boxShadow:
-                  "0 0 0 1px rgb(201 150 59 / 0.55), 0 0 0 5px #faf5eb, 0 0 0 6px rgb(201 150 59 / 0.28)",
-              }}
-            >
-              <BookPlus className="h-7 w-7" strokeWidth={1.5} />
-            </span>
-            <h2 className="mt-6 text-xl font-bold text-lapis">Segera Hadir</h2>
-            <p className="mt-2 text-ink-soft">
-              Tempat menambah dan mengatur bab baru tanpa menyentuh kode.
-            </p>
-            <p className="mt-4 text-xs font-medium text-brass-deep">
-              Belum tersedia pada prototipe saat ini. Penambahan bab langsung melalui
-              arsitektur modular di <code>/data/chapters/</code>.
-            </p>
-          </div>
-        )}
+        {tab === "materi" && <ContentManagerTab key={teacherClass.code} classCode={teacherClass.code} />}
       </section>
 
       {/* Modal Konfirmasi 2 Langkah: Bersihkan Data Uji Coba */}
@@ -376,7 +520,7 @@ export default function GuruPage() {
                 </p>
                 <h2 id="cleanup-modal-title" className="mt-0.5 text-lg font-bold text-lapis">
                   {cleanupStep === 1
-                    ? "Bersihkan Semua Data Uji Coba?"
+                    ? "Bersihkan Data Uji Coba Kelas Ini?"
                     : "Konfirmasi Penghapusan Permanen"}
                 </h2>
               </div>
@@ -385,13 +529,15 @@ export default function GuruPage() {
             {cleanupStep === 1 ? (
               <>
                 <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-                  Tindakan ini akan menghapus seluruh data berikut di Firebase secara
-                  permanen agar sesi kelas dimulai dari kondisi bersih:
+                  Tindakan ini hanya menghapus data milik{" "}
+                  <strong className="font-semibold text-lapis">{teacherClass.name}</strong>{" "}
+                  di Firebase secara permanen agar sesi kelas dimulai dari kondisi bersih. Kelas
+                  lain dan materi CMS tidak ikut terhapus:
                 </p>
                 <ul className="mt-3 space-y-1.5 rounded-xl border border-rule bg-parchment/70 px-4 py-3 text-xs font-semibold text-lapis">
-                  <li>• Daftar siswa &amp; skor kuis (<code>students</code>)</li>
-                  <li>• Seluruh kiriman &amp; nilai Papan Khat (<code>submissions</code> &amp; <code>studentSubmissions</code>)</li>
-                  <li>• Seluruh ruang permainan Jisr Al-Kalam (<code>rooms</code>)</li>
+                  <li>• Daftar siswa &amp; skor kuis kelas ini (<code>students</code>)</li>
+                  <li>• Kiriman &amp; nilai Papan Khat siswa kelas ini (<code>submissions</code> &amp; <code>studentSubmissions</code>)</li>
+                  <li>• Ruang Jisr Al-Kalam yang sedang kamu host (<code>rooms</code>)</li>
                 </ul>
                 <p className="mt-3 text-xs font-medium text-terracotta-deep">
                   Pastikan Anda sudah mengekspor Rekap Nilai <code>.csv</code> bila masih

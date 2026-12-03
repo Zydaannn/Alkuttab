@@ -10,6 +10,7 @@ import QuizTab from "@/components/chapter/QuizTab";
 import KhatBoard from "@/components/latihan/KhatBoard";
 import { CHAPTERS } from "@/data/chapters";
 import { markGuideSeen } from "@/lib/student";
+import { useChapterMaterials } from "@/lib/useChapterMaterials";
 import { useStudent } from "@/lib/useStudent";
 
 type LatihanTabId = "kuis" | "papan-khat";
@@ -46,6 +47,14 @@ export default function LatihanView() {
   const tabFromUrl = parseTab(searchParams.get("tab"));
   const [activeTab, setActiveTab] = useState<LatihanTabId>(tabFromUrl);
   const [guideOpen, setGuideOpen] = useState(false);
+
+  // Soal bawaan langsung tampil; soal tambahan guru bergabung realtime di belakangnya.
+  const resolvedSlug =
+    activeChapters.find((c) => c.slug === selectedSlug)?.slug ??
+    activeChapters[0]?.slug ??
+    CHAPTERS[0]?.slug ??
+    "hiwayati";
+  const { merged: mergedMaterials } = useChapterMaterials(resolvedSlug, student?.classCode);
 
   useEffect(() => {
     setActiveTab(tabFromUrl);
@@ -205,11 +214,11 @@ export default function LatihanView() {
         className="mt-5"
       >
         {activeTab === "kuis" && chapter && (
-          <QuizTab key={chapter.id} chapterId={chapter.id} questions={chapter.quiz} />
+          <QuizTab key={chapter.id} chapterId={chapter.id} questions={mergedMaterials.quiz} />
         )}
 
         {activeTab === "papan-khat" && chapter && (
-          <KhatBoard key={chapter.id} words={chapter.mufrodat} />
+          <KhatBoard key={chapter.id} words={mergedMaterials.mufrodat} />
         )}
       </div>
 

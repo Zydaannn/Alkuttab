@@ -7,7 +7,23 @@ import {
   set,
   update,
 } from "firebase/database";
-import { CHAPTERS } from "@/data/chapters";
+import {
+  DEFAULT_CLASS_CODE,
+  generateClassCode,
+  hashClassPin,
+  isValidClassPin,
+  resolveClassCode,
+  type ClassRecord,
+  type TeacherClassSession,
+} from "./classes";
+import {
+  computeQuizProgress,
+  readCachedClassQuizKeys,
+  sanitizeTeacherMaterials,
+  toMaterialList,
+  type MaterialKind,
+  type TeacherMaterials,
+} from "./classMaterials";
 import { getRealtimeDb } from "./firebase";
 import type { KhatSubmissionMode, StudentProfile } from "./student";
 
@@ -88,12 +104,18 @@ export interface RemoteStudentRecord {
   lastActive: number;
   createdAt: string;
   bonusEnergyTotal?: number;
+  /** Daftar kunci soal (`chapterId:questionId`) yang sudah dikuasai (Alkuttab v3). */
+  completedQuizKeys?: string[];
+  /** Kode kelas (Alkuttab v3). Data lama tanpa kolom ini dianggap `DEFAULT`. */
+  classCode?: string;
 }
 
 export interface RemoteKhatSubmission {
   id: string;
   studentId: string;
   studentName: string;
+  /** Kode kelas saat karya dikirim (Alkuttab v3). Kiriman lama tanpa kolom ini dianggap `DEFAULT`. */
+  classCode?: string;
   mode: KhatSubmissionMode;
   wordTarget: string;
   note: string;
@@ -245,28 +267,29 @@ export function computeTeamStandings(room: GameRoom): TeamStanding[] {
   }));
 }
 
-function getActiveTotalQuestions(): number {
-  const total = CHAPTERS.filter((c) => c.status === "active").reduce(
-    (sum, ch) => sum + ch.quiz.length,
-    0
-  );
-  return total > 0 ? total : 10;
-}
-
 export async function syncStudentToFirebase(
   profile: StudentProfile
 ): Promise<boolean> {
   const db = getRealtimeDb();
   if (!db || !profile?.studentId || !profile?.name) return false;
 
-  const totalQuestions = getActiveTotalQuestions();
-  const correctCount = Array.isArray(profile.completedQuizKeys)
-    ? profile.completedQuizKeys.length
-    : 0;
-  const quizScore =
-    totalQuestions > 0
-      ? Math.min(100, Math.round((correctCount / totalQuestions) * 100))
-      : 0;
+  const classCode = resolveClassCode(profile.classCode);
+  const completedQuizKeys = Array.isArray(profile.completedQuizKeys)
+    ? Array.from(
+        new Set(
+          profile.completedQuizKeys.filter(
+            (k): k is string => typeof k === "string" && k.trim().length > 0
+          )
+        )
+      )
+    : [];
+
+  // Sertakan soal kuis tambahan CMS guru dari cache kelas aktif agar progres akurat sejak awal.
+  const validQuizKeys = readCachedClassQuizKeys(classCode);
+  const { correctCount, totalQuestions, quizScore } = computeQuizProgress(
+    completedQuizKeys,
+    validQuizKeys
+  );
 
   const payload: RemoteStudentRecord = {
     studentId: profile.studentId,
@@ -277,6 +300,8 @@ export async function syncStudentToFirebase(
     totalQuestions,
     lastActive: Date.now(),
     createdAt: profile.createdAt || new Date().toISOString(),
+    completedQuizKeys,
+    classCode,
   };
 
   try {
@@ -318,6 +343,13 @@ export function subscribeStudents(
             createdAt: item.createdAt || "",
             bonusEnergyTotal:
               typeof item.bonusEnergyTotal === "number" ? item.bonusEnergyTotal : 0,
+            completedQuizKeys:
+              item.completedQuizKeys !== undefined
+                ? toMaterialList(item.completedQuizKeys).filter(
+                    (k): k is string => typeof k === "string" && k.trim().length > 0
+                  )
+                : undefined,
+            classCode: resolveClassCode(item.classCode),
           }))
           .sort((a, b) => b.lastActive - a.lastActive);
         onData(list, true);
@@ -339,11 +371,16 @@ export async function pushSubmissionToFirebase(
   const db = getRealtimeDb();
   if (!db || !submission?.id) return false;
 
-  const updates: Record<string, unknown> = {
-    [`submissions/${submission.id}`]: submission,
+  const normalized: RemoteKhatSubmission = {
+    ...submission,
+    classCode: resolveClassCode(submission.classCode),
   };
-  if (submission.studentId && submission.studentId !== "local") {
-    updates[`studentSubmissions/${submission.studentId}/${submission.id}`] = submission;
+
+  const updates: Record<string, unknown> = {
+    [`submissions/${normalized.id}`]: normalized,
+  };
+  if (normalized.studentId && normalized.studentId !== "local") {
+    updates[`studentSubmissions/${normalized.studentId}/${normalized.id}`] = normalized;
   }
 
   try {
@@ -420,6 +457,7 @@ function parseSubmissionMap(
       id: item.id || key,
       studentId: item.studentId || "local",
       studentName: item.studentName || "Siswa",
+      classCode: resolveClassCode(item.classCode),
       mode: inferSubmissionMode(item),
       wordTarget: item.wordTarget || "Tulis Bebas",
       note: item.note || "",
@@ -587,6 +625,321 @@ export async function clearAllTestDataInFirebase(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Menghapus data uji coba HANYA milik satu kelas (siswa, kiriman Papan Khat mereka,
+ * dan ruang Jisr yang sedang dihost guru ini) agar guru kelas lain tidak ikut terhapus.
+ * Materi CMS (`classes/*`) tidak pernah disentuh.
+ */
+export async function clearClassTestDataInFirebase(params: {
+  studentIds: string[];
+  submissionIds: string[];
+  roomCode?: string | null;
+}): Promise<boolean> {
+  const db = getRealtimeDb();
+  if (!db) return false;
+
+  const updates: Record<string, unknown> = {};
+  for (const id of params.studentIds) {
+    if (!id || id === "local") continue;
+    updates[`students/${id}`] = null;
+    updates[`studentSubmissions/${id}`] = null;
+  }
+  for (const id of params.submissionIds) {
+    if (id) updates[`submissions/${id}`] = null;
+  }
+  const room = params.roomCode?.trim().toUpperCase();
+  if (room) updates[`rooms/${room}`] = null;
+
+  if (Object.keys(updates).length === 0) return true;
+
+  try {
+    await update(ref(db), updates);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── Alkuttab v3: Multi-Kelas & CMS Materi Guru ─────────────────────────────
+
+const CLASS_REQUEST_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>, ms = CLASS_REQUEST_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+function isPermissionError(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.message}` : String(error);
+  return /permission[_ ]denied/i.test(text);
+}
+
+const OFFLINE_MESSAGE =
+  "Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi.";
+const PERMISSION_MESSAGE =
+  "Server menolak akses ke data kelas. Minta admin menambahkan aturan Firebase untuk jalur classes.";
+
+export type ClassLookupResult =
+  | { status: "found"; code: string; name: string }
+  | { status: "missing" }
+  | { status: "error"; message: string };
+
+/** Memeriksa apakah `classes/{code}` ada (hanya membaca `name`, bukan PIN/materi). */
+export async function lookupClass(rawCode: string): Promise<ClassLookupResult> {
+  const code = resolveClassCode(rawCode);
+  if (code === DEFAULT_CLASS_CODE) {
+    return { status: "found", code, name: "Kelas Bawaan" };
+  }
+  const db = getRealtimeDb();
+  if (!db) return { status: "error", message: OFFLINE_MESSAGE };
+
+  try {
+    const snap = await withTimeout(get(ref(db, `classes/${code}/name`)));
+    const name = snap.val();
+    if (!snap.exists() || typeof name !== "string" || !name.trim()) {
+      return { status: "missing" };
+    }
+    return { status: "found", code, name: name.trim() };
+  } catch (error) {
+    return {
+      status: "error",
+      message: isPermissionError(error) ? PERMISSION_MESSAGE : OFFLINE_MESSAGE,
+    };
+  }
+}
+
+export type CreateClassResult =
+  | { ok: true; session: TeacherClassSession }
+  | { ok: false; error: string };
+
+/** Membuat kelas baru dengan Kode Kelas 6 karakter unik (dijamin atomik lewat transaksi). */
+export async function createClass(input: {
+  name: string;
+  teacherName: string;
+  pin: string;
+}): Promise<CreateClassResult> {
+  const name = input.name.trim();
+  const teacherName = input.teacherName.trim();
+  const pin = input.pin.trim();
+
+  if (name.length < 3) return { ok: false, error: "Nama kelas minimal 3 karakter." };
+  if (teacherName.length < 2) return { ok: false, error: "Nama guru minimal 2 karakter." };
+  if (!isValidClassPin(pin)) return { ok: false, error: "PIN harus 4–6 digit angka." };
+
+  const db = getRealtimeDb();
+  if (!db) return { ok: false, error: OFFLINE_MESSAGE };
+
+  try {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = generateClassCode();
+      const record: ClassRecord = {
+        code,
+        name: name.slice(0, 60),
+        teacherName: teacherName.slice(0, 60),
+        pinHash: hashClassPin(code, pin),
+        createdAt: Date.now(),
+      };
+      const res = await withTimeout(
+        runTransaction(ref(db, `classes/${code}`), (current) =>
+          current === null || current === undefined ? record : undefined
+        ),
+        12_000
+      );
+      if (res.committed) {
+        return {
+          ok: true,
+          session: { code, name: record.name, teacherName: record.teacherName },
+        };
+      }
+    }
+    return { ok: false, error: "Gagal membuat kode kelas unik. Silakan coba lagi." };
+  } catch (error) {
+    return { ok: false, error: isPermissionError(error) ? PERMISSION_MESSAGE : OFFLINE_MESSAGE };
+  }
+}
+
+export type ClassLoginResult =
+  | { ok: true; session: TeacherClassSession }
+  | { ok: false; error: string };
+
+/** Masuk ke kelas khusus memakai Kode Kelas + PIN (dibandingkan lewat hash). */
+export async function verifyClassLogin(
+  rawCode: string,
+  pin: string
+): Promise<ClassLoginResult> {
+  const code = resolveClassCode(rawCode);
+  const cleanPin = pin.trim();
+  if (code === DEFAULT_CLASS_CODE) {
+    return { ok: false, error: "Kelas bawaan masuk melalui PIN bawaan guru." };
+  }
+  if (!cleanPin) return { ok: false, error: "Masukkan PIN kelas terlebih dahulu." };
+
+  const db = getRealtimeDb();
+  if (!db) return { ok: false, error: OFFLINE_MESSAGE };
+
+  try {
+    const snap = await withTimeout(get(ref(db, `classes/${code}`)));
+    if (!snap.exists()) {
+      return { ok: false, error: "Kode kelas tidak ditemukan. Periksa kembali kodenya." };
+    }
+    const data = snap.val() as Partial<ClassRecord>;
+    if (typeof data.pinHash !== "string" || data.pinHash !== hashClassPin(code, cleanPin)) {
+      return { ok: false, error: "PIN kelas salah. Silakan coba lagi." };
+    }
+    return {
+      ok: true,
+      session: {
+        code,
+        name: typeof data.name === "string" && data.name ? data.name : code,
+        teacherName: typeof data.teacherName === "string" ? data.teacherName : "",
+      },
+    };
+  } catch (error) {
+    return { ok: false, error: isPermissionError(error) ? PERMISSION_MESSAGE : OFFLINE_MESSAGE };
+  }
+}
+
+/**
+ * Berlangganan realtime ke seluruh materi CMS (`classes/{classCode}/materials`)
+ * lintas bab agar Dasbor Guru dapat menghitung `totalQuestions` & progres kuis
+ * secara akurat mengikuti soal tambahan guru di kelas aktif.
+ */
+export function subscribeAllClassMaterials(
+  classCode: string,
+  onData: (materialsBySlug: Record<string, TeacherMaterials>, connected: boolean) => void
+): () => void {
+  const db = getRealtimeDb();
+  const code = resolveClassCode(classCode);
+  if (!db) {
+    onData({}, false);
+    return () => {};
+  }
+
+  try {
+    return onValue(
+      ref(db, `classes/${code}/materials`),
+      (snapshot) => {
+        const raw = snapshot.val();
+        const result: Record<string, TeacherMaterials> = {};
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          for (const [slug, val] of Object.entries(raw as Record<string, unknown>)) {
+            result[slug] = sanitizeTeacherMaterials(val);
+          }
+        }
+        onData(result, true);
+      },
+      () => {
+        onData({}, false);
+      }
+    );
+  } catch {
+    onData({}, false);
+    return () => {};
+  }
+}
+
+/**
+ * Berlangganan realtime ke `classes/{classCode}/materials/{chapterSlug}`.
+ * `materials` bernilai `null` hanya bila Firebase tidak tersedia/ditolak.
+ */
+export function subscribeClassMaterials(
+  classCode: string,
+  chapterSlug: string,
+  onData: (materials: TeacherMaterials | null, connected: boolean) => void
+): () => void {
+  const db = getRealtimeDb();
+  const code = resolveClassCode(classCode);
+  if (!db || !chapterSlug) {
+    onData(null, false);
+    return () => {};
+  }
+
+  try {
+    return onValue(
+      ref(db, `classes/${code}/materials/${chapterSlug}`),
+      (snapshot) => {
+        onData(sanitizeTeacherMaterials(snapshot.val()), true);
+      },
+      () => {
+        onData(null, false);
+      }
+    );
+  } catch {
+    onData(null, false);
+    return () => {};
+  }
+}
+
+async function mutateMaterialList(
+  classCode: string,
+  chapterSlug: string,
+  kind: MaterialKind,
+  mutate: (list: Record<string, unknown>[]) => Record<string, unknown>[]
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  if (!db || !chapterSlug) return false;
+  const code = resolveClassCode(classCode);
+
+  try {
+    const res = await withTimeout(
+      runTransaction(
+        ref(db, `classes/${code}/materials/${chapterSlug}/${kind}`),
+        (current) => {
+          const list = toMaterialList(current).filter(
+            (v): v is Record<string, unknown> => Boolean(v) && typeof v === "object"
+          );
+          const next = mutate(list);
+          return next.length > 0 ? next : null;
+        }
+      ),
+      12_000
+    );
+    return res.committed;
+  } catch {
+    return false;
+  }
+}
+
+/** Menambah materi baru, atau memperbarui bila `id` sudah ada (mode Edit). */
+export function saveClassMaterial(
+  classCode: string,
+  chapterSlug: string,
+  kind: MaterialKind,
+  item: { id: string } & Record<string, unknown>
+): Promise<boolean> {
+  // Firebase menolak nilai `undefined`; JSON round-trip membuang kunci kosong tersebut.
+  const clean = JSON.parse(JSON.stringify(item)) as Record<string, unknown>;
+  return mutateMaterialList(classCode, chapterSlug, kind, (list) => {
+    const idx = list.findIndex((entry) => entry.id === clean.id);
+    if (idx === -1) return [...list, clean];
+    const copy = [...list];
+    copy[idx] = clean;
+    return copy;
+  });
+}
+
+export function deleteClassMaterial(
+  classCode: string,
+  chapterSlug: string,
+  kind: MaterialKind,
+  id: string
+): Promise<boolean> {
+  return mutateMaterialList(classCode, chapterSlug, kind, (list) =>
+    list.filter((entry) => entry.id !== id)
+  );
 }
 
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import type { MufrodatItem } from "@/data/chapters";
 import { useSingleAudio } from "@/lib/useSingleAudio";
+import TeacherBadge from "./TeacherBadge";
 
 const ITEM_ICONS: Record<string, LucideIcon> = {
   // Bab 1
@@ -119,6 +120,7 @@ interface Props {
 
 export default function MufrodatTab({ items }: Props) {
   const { playingId, errorId, toggle } = useSingleAudio();
+  const teacherCount = items.filter((item) => item.source === "teacher").length;
 
   return (
     <section aria-label="Daftar kosakata mufrodat">
@@ -128,6 +130,7 @@ export default function MufrodatTab({ items }: Props) {
         </p>
         <span className="text-xs font-semibold tracking-wide text-brass-deep">
           {items.length} Kosakata
+          {teacherCount > 0 && ` · ${teacherCount} dari guru`}
         </span>
       </div>
 
@@ -137,6 +140,7 @@ export default function MufrodatTab({ items }: Props) {
           const isPlaying = playingId === item.id;
           const hasError = errorId === item.id;
           const numeral = toArabicNumeral(idx + 1);
+          const isTeacher = item.source === "teacher";
 
           return (
             <li
@@ -147,37 +151,49 @@ export default function MufrodatTab({ items }: Props) {
                   : "hover:border-brass/70"
               }`}
             >
+              {isTeacher && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <TeacherBadge />
+                  {item.category && (
+                    <span className="rounded-full border border-rule bg-parchment px-2.5 py-0.5 text-[0.68rem] font-semibold text-ink-soft">
+                      {item.category}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="flex items-start justify-between gap-4">
                 {/* Kiri: tombol audio lokal + arti Indonesia */}
                 <div className="flex flex-col items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggle(item.id, item.audioPath)}
-                    aria-pressed={isPlaying}
-                    aria-label={
-                      isPlaying
-                        ? `Hentikan audio ${item.meaning}`
-                        : `Putar audio ${item.meaning}`
-                    }
-                    className={`inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                      isPlaying
-                        ? "border-lapis bg-lapis text-parchment shadow-sm"
-                        : "border-rule bg-parchment text-lapis hover:border-brass hover:bg-parchment-deep/70"
-                    }`}
-                  >
-                    {isPlaying ? (
-                      <>
-                        <SoundWave />
-                        <span>Diputar</span>
-                        <Square className="h-3 w-3 fill-current" />
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-4 w-4" strokeWidth={1.9} />
-                        <span>Dengar</span>
-                      </>
-                    )}
-                  </button>
+                  {item.audioPath && (
+                    <button
+                      type="button"
+                      onClick={() => toggle(item.id, item.audioPath)}
+                      aria-pressed={isPlaying}
+                      aria-label={
+                        isPlaying
+                          ? `Hentikan audio ${item.meaning}`
+                          : `Putar audio ${item.meaning}`
+                      }
+                      className={`inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                        isPlaying
+                          ? "border-lapis bg-lapis text-parchment shadow-sm"
+                          : "border-rule bg-parchment text-lapis hover:border-brass hover:bg-parchment-deep/70"
+                      }`}
+                    >
+                      {isPlaying ? (
+                        <>
+                          <SoundWave />
+                          <span>Diputar</span>
+                          <Square className="h-3 w-3 fill-current" />
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-4 w-4" strokeWidth={1.9} />
+                          <span>Dengar</span>
+                        </>
+                      )}
+                    </button>
+                  )}
 
                   <div>
                     <p className="text-base font-bold text-ink">{item.meaning}</p>

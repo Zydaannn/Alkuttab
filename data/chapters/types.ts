@@ -1,5 +1,11 @@
 export type ChapterStatus = "active" | "coming-soon";
 
+/**
+ * Asal materi. `undefined` / `"builtin"` = materi bawaan sistem (terkunci);
+ * `"teacher"` = materi tambahan dari CMS Guru (Alkuttab v3).
+ */
+export type MaterialSource = "builtin" | "teacher";
+
 export interface MufrodatItem {
   id: string;
   arabic: string;
@@ -7,6 +13,8 @@ export interface MufrodatItem {
   meaning: string;
   emoji: string;
   audioPath: string;
+  category?: string; // Hanya diisi materi guru
+  source?: MaterialSource;
 }
 
 export type TarkibRoleTone = "lapis" | "brass" | "terracotta" | "plum";
@@ -33,6 +41,7 @@ export interface SentencePattern {
     transliteration: string;
     meaning: string;
   }[];
+  source?: MaterialSource;
 }
 
 export type KitabahIndicator =
@@ -54,6 +63,7 @@ export interface QuizQuestion {
   answer: string;
   hint?: string;
   energyReward: number;
+  source?: MaterialSource;
 }
 
 export interface ChapterData {

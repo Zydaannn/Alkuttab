@@ -25,6 +25,7 @@ import {
 } from "@/lib/sfx";
 import { ENERGY_BONUS_EVENT } from "@/lib/student";
 import AlkuttabLogo from "./AlkuttabLogo";
+import { StudentClassStrip } from "./ClassBadge";
 
 export interface NavItem {
   id?: "beranda" | "latihan" | "game" | "guru";
@@ -47,6 +48,8 @@ interface Props {
   nav?: NavItem[];
   logoHref?: string;
   activeSection?: "beranda" | "latihan" | "game" | "guru";
+  /** Sembunyikan strip kelas siswa (mis. di Ruang Guru yang punya lencana sendiri). */
+  hideClassBadge?: boolean;
 }
 
 export default function AppShell({
@@ -56,6 +59,7 @@ export default function AppShell({
   nav = DEFAULT_NAV,
   logoHref = "/belajar",
   activeSection,
+  hideClassBadge = false,
 }: Props) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -304,6 +308,7 @@ export default function AppShell({
           showMobileBottomNav ? "pb-32" : "pb-12"
         }`}
       >
+        {!hideClassBadge && <StudentClassStrip />}
         {children}
 
         {/* Tautan kecil Halaman Depan di bagian paling bawah (layar HP) */}

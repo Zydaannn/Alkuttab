@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, GitBranch, X } from "lucide-react";
 import type { SentencePattern, TarkibRoleTone } from "@/data/chapters";
 import { playTap } from "@/lib/sfx";
+import TeacherBadge from "./TeacherBadge";
 
 interface Props {
   patterns: SentencePattern[];
@@ -67,6 +68,8 @@ const LEGEND: { tone: TarkibRoleTone; label: string }[] = [
 ];
 
 export default function PatternsTab({ patterns }: Props) {
+  const teacherCount = patterns.filter((p) => p.source === "teacher").length;
+  const builtinCount = patterns.length - teacherCount;
   const [openId, setOpenId] = useState<string | null>(patterns[0]?.id ?? null);
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
 
@@ -106,8 +109,14 @@ export default function PatternsTab({ patterns }: Props) {
             }}
           >
             <GitBranch className="h-4 w-4 shrink-0" strokeWidth={2} />
-            {patterns.length} Tingkat Logika Kalimat
+            {builtinCount} Tingkat Logika Kalimat
           </span>
+          {teacherCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brass-deep">
+              <TeacherBadge />
+              +{teacherCount} pola tambahan
+            </span>
+          )}
         </div>
 
         <h2
@@ -175,14 +184,18 @@ export default function PatternsTab({ patterns }: Props) {
                 }`}
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <span
-                    className="inline-flex shrink-0 items-center rounded-full border border-brass/70 px-3 py-0.5 text-xs font-bold text-ivory"
-                    style={{
-                      background: "linear-gradient(180deg, #cca04d 0%, #aa7e2e 100%)",
-                    }}
-                  >
-                    Level {pattern.level}
-                  </span>
+                  {pattern.source === "teacher" ? (
+                    <TeacherBadge />
+                  ) : (
+                    <span
+                      className="inline-flex shrink-0 items-center rounded-full border border-brass/70 px-3 py-0.5 text-xs font-bold text-ivory"
+                      style={{
+                        background: "linear-gradient(180deg, #cca04d 0%, #aa7e2e 100%)",
+                      }}
+                    >
+                      Level {pattern.level}
+                    </span>
+                  )}
                   <h3 className="text-sm font-bold leading-snug text-lapis sm:text-base">
                     {pattern.title}
                   </h3>

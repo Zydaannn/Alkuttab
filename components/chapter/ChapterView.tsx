@@ -18,6 +18,7 @@ import MufrodatTab from "@/components/chapter/MufrodatTab";
 import PatternsTab from "@/components/chapter/PatternsTab";
 import type { ChapterData } from "@/data/chapters";
 import { markGuideSeen } from "@/lib/student";
+import { useChapterMaterials } from "@/lib/useChapterMaterials";
 import { useStudent } from "@/lib/useStudent";
 
 export type ChapterTabId = "mufrodat" | "pola";
@@ -50,6 +51,9 @@ export default function ChapterView({ chapter }: Props) {
   const tabFromUrl = parseTab(searchParams.get("tab"));
   const [activeTab, setActiveTab] = useState<ChapterTabId>(tabFromUrl);
   const [guideOpen, setGuideOpen] = useState(false);
+
+  // Materi bawaan langsung tampil; materi tambahan guru bergabung realtime di belakangnya.
+  const { merged } = useChapterMaterials(chapter.slug, student?.classCode);
 
   useEffect(() => {
     setActiveTab(tabFromUrl);
@@ -185,8 +189,8 @@ export default function ChapterView({ chapter }: Props) {
             aria-labelledby={`chapter-tab-${activeTab}`}
             className="mt-6"
           >
-            {activeTab === "mufrodat" && <MufrodatTab items={chapter.mufrodat} />}
-            {activeTab === "pola" && <PatternsTab patterns={chapter.patterns} />}
+            {activeTab === "mufrodat" && <MufrodatTab items={merged.mufrodat} />}
+            {activeTab === "pola" && <PatternsTab patterns={merged.patterns} />}
           </div>
 
           {/* Tautan lembut ke halaman Latihan setelah selesai membaca materi */}

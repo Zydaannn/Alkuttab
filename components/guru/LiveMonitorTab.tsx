@@ -91,8 +91,15 @@ export default function LiveMonitorTab({ students, submissionCount }: Props) {
 
   const avgQuiz =
     students.length > 0
-      ? Math.round(
-          students.reduce((sum, s) => sum + s.quizScore, 0) / students.length
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(
+              students.reduce((sum, s) => sum + Math.min(100, Math.max(0, s.quizScore)), 0) /
+                students.length
+            )
+          )
         )
       : 0;
 

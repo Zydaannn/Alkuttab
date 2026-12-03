@@ -22,6 +22,7 @@ import {
 import ArabicKeyboard from "@/components/chapter/ArabicKeyboard";
 import type { MufrodatItem } from "@/data/chapters";
 import { hasArabicText } from "@/lib/arabic";
+import { resolveClassCode } from "@/lib/classes";
 import {
   pushSubmissionToFirebase,
   subscribeStudentSubmissions,
@@ -100,7 +101,7 @@ export default function KhatBoard({ words }: Props) {
   const pointerIdRef = useRef<number | null>(null);
 
   const [mode, setMode] = useState<Mode>("contoh");
-  const [wordIdx, setWordIdx] = useState(0);
+  const [rawWordIdx, setWordIdx] = useState(0);
   const [inkId, setInkId] = useState("lapis");
   const [sizeId, setSizeId] = useState("sedang");
   const [erasing, setErasing] = useState(false);
@@ -123,7 +124,14 @@ export default function KhatBoard({ words }: Props) {
   >(null);
 
   const { playingId, errorId, toggle, stop } = useSingleAudio();
-  const word = words[wordIdx];
+  // Pengaman clamp bila panjang `words` berkurang realtime (mis. guru menghapus mufrodat).
+  const safeWordIdx = words.length > 0 ? Math.min(rawWordIdx, words.length - 1) : 0;
+  const word = words[safeWordIdx];
+  const currentWordId = word?.id ?? null;
+
+  useEffect(() => {
+    stop();
+  }, [currentWordId, stop]);
 
   const toggleNativeKeyboard = () => {
     setUseNativeKeyboard((prev) => {
@@ -158,6 +166,7 @@ export default function KhatBoard({ words }: Props) {
         id: local.id,
         studentId: local.studentId ?? myId ?? "local",
         studentName: local.studentName,
+        classCode: resolveClassCode(local.classCode ?? student?.classCode),
         mode: local.mode ?? (local.wordTarget === "Tulis Bebas" ? "bebas" : "contoh"),
         wordTarget: local.wordTarget || "Tulis Bebas",
         note: local.note,
@@ -304,10 +313,14 @@ export default function KhatBoard({ words }: Props) {
   };
 
   const changeWord = (delta: number) => {
+    if (words.length === 0) return;
     stop();
     clearAll();
     setResult(null);
-    setWordIdx((i) => (i + delta + words.length) % words.length);
+    setWordIdx((i) => {
+      const base = Math.min(i, words.length - 1);
+      return (base + delta + words.length) % words.length;
+    });
   };
 
   const changeMode = (next: Mode) => {
@@ -359,6 +372,7 @@ export default function KhatBoard({ words }: Props) {
         id: submission.id,
         studentId: submission.studentId ?? student?.studentId ?? "local",
         studentName: submission.studentName,
+        classCode: resolveClassCode(submission.classCode ?? student?.classCode),
         mode,
         wordTarget,
         note: cleanNote,
@@ -466,7 +480,7 @@ export default function KhatBoard({ words }: Props) {
                 <ChevronLeft className="h-4 w-4" strokeWidth={2.1} />
               </button>
               <span className="min-w-8 text-center text-[0.7rem] font-semibold tabular-nums text-ink-soft sm:min-w-9">
-                {wordIdx + 1}/{words.length}
+                {safeWordIdx + 1}/{words.length}
               </span>
               <button
                 type="button"
@@ -494,27 +508,29 @@ export default function KhatBoard({ words }: Props) {
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => toggle(word.id, word.audioPath)}
-                aria-pressed={playingId === word.id}
-                aria-label={
-                  playingId === word.id
-                    ? `Hentikan audio ${word.meaning}`
-                    : `Putar audio ${word.meaning}`
-                }
-                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors shadow-sm ${
-                  playingId === word.id
-                    ? "bg-lapis text-parchment"
-                    : "bg-terracotta text-ivory hover:bg-terracotta-deep"
-                }`}
-              >
-                {playingId === word.id ? (
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-4 w-4 fill-current" />
-                )}
-              </button>
+              {word.audioPath && (
+                <button
+                  type="button"
+                  onClick={() => toggle(word.id, word.audioPath)}
+                  aria-pressed={playingId === word.id}
+                  aria-label={
+                    playingId === word.id
+                      ? `Hentikan audio ${word.meaning}`
+                      : `Putar audio ${word.meaning}`
+                  }
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors shadow-sm ${
+                    playingId === word.id
+                      ? "bg-lapis text-parchment"
+                      : "bg-terracotta text-ivory hover:bg-terracotta-deep"
+                  }`}
+                >
+                  {playingId === word.id ? (
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Play className="ml-0.5 h-4 w-4 fill-current" />
+                  )}
+                </button>
+              )}
             </div>
           </div>
         )}

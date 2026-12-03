@@ -1,3 +1,10 @@
+import {
+  DEFAULT_CLASS_CODE,
+  DEFAULT_TEACHER_CLASS,
+  isDefaultClassCode,
+  resolveClassCode,
+  type TeacherClassSession,
+} from "./classes";
 import { syncStudentToFirebase } from "./realtime";
 
 export interface StudentProfile {
@@ -7,6 +14,10 @@ export interface StudentProfile {
   createdAt: string;
   completedQuizKeys?: string[];
   syncedBonusEnergyTotal?: number;
+  /** Kode kelas aktif (Alkuttab v3). Profil lama tanpa nilai ini = `DEFAULT`. */
+  classCode?: string;
+  /** Nama kelas yang tersimpan lokal agar lencana tetap tampil saat offline. */
+  className?: string;
 }
 
 export type KhatSubmissionMode = "contoh" | "bebas";
@@ -15,6 +26,7 @@ export interface CanvasSubmission {
   id: string;
   studentId?: string;
   studentName: string;
+  classCode?: string;
   mode?: KhatSubmissionMode;
   wordTarget?: string;
   imageDataUrl: string;
@@ -30,6 +42,7 @@ const STUDENT_STORAGE_KEY = "alkuttab_student_profile";
 const CANVAS_SUBMISSIONS_KEY = "alkuttab_canvas_submissions";
 const GUIDE_SEEN_KEY = "alkuttab_guide_seen";
 const TEACHER_AUTH_KEY = "alkuttab_teacher_auth";
+const TEACHER_CLASS_KEY = "alkuttab_teacher_class";
 export const STUDENT_UPDATED_EVENT = "alkuttab:student-updated";
 export const ENERGY_BONUS_EVENT = "alkuttab:energy-bonus";
 export const INITIAL_STUDENT_ENERGY = 50;
@@ -65,17 +78,37 @@ export function getStudentProfile(): StudentProfile | null {
         typeof parsed.syncedBonusEnergyTotal === "number"
           ? parsed.syncedBonusEnergyTotal
           : 0,
+      classCode: resolveClassCode(parsed.classCode),
+      className:
+        typeof parsed.className === "string" && !isDefaultClassCode(parsed.classCode)
+          ? parsed.className
+          : undefined,
     };
   } catch {
     return null;
   }
 }
 
+/** Kode kelas aktif siswa di perangkat ini (`DEFAULT` bila belum memasukkan kode khusus). */
+export function getStudentClassCode(): string {
+  return getStudentProfile()?.classCode ?? DEFAULT_CLASS_CODE;
+}
+
 export function saveStudentProfile(
   name: string,
-  options?: { asNewStudent?: boolean }
+  options?: { asNewStudent?: boolean; classCode?: string; className?: string }
 ): StudentProfile {
   const existing = options?.asNewStudent ? null : getStudentProfile();
+  // `classCode` diberikan eksplisit (termasuk "" = kembali ke DEFAULT); bila tidak, pertahankan kelas lama.
+  const nextClassCode =
+    options?.classCode !== undefined
+      ? resolveClassCode(options.classCode)
+      : resolveClassCode(existing?.classCode);
+  const nextClassName = isDefaultClassCode(nextClassCode)
+    ? undefined
+    : options?.classCode !== undefined
+      ? options.className
+      : existing?.className;
   const profile: StudentProfile = {
     studentId: existing?.studentId ?? generateStudentId(),
     name: name.trim(),
@@ -83,6 +116,8 @@ export function saveStudentProfile(
     createdAt: existing?.createdAt ?? new Date().toISOString(),
     completedQuizKeys: existing?.completedQuizKeys ?? [],
     syncedBonusEnergyTotal: existing?.syncedBonusEnergyTotal ?? 0,
+    classCode: nextClassCode,
+    ...(nextClassName ? { className: nextClassName } : {}),
   };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(profile));
@@ -222,10 +257,24 @@ export function refundEnergy(amount: number): StudentProfile | null {
   return updated;
 }
 
-/** Menghapus seluruh kiriman Papan Khat lokal di perangkat (dipakai saat guru membersihkan data uji coba). */
-export function clearLocalCanvasSubmissions(): void {
-  if (typeof window !== "undefined") {
+/**
+ * Menghapus kiriman Papan Khat lokal di perangkat (dipakai saat guru membersihkan data uji coba).
+ * Bila `classCode` diberikan, hanya kiriman milik kelas tersebut yang dihapus agar kelas lain tetap aman.
+ */
+export function clearLocalCanvasSubmissions(classCode?: string): void {
+  if (typeof window === "undefined") return;
+  if (!classCode) {
     window.localStorage.removeItem(CANVAS_SUBMISSIONS_KEY);
+    return;
+  }
+  const target = resolveClassCode(classCode);
+  const remaining = getCanvasSubmissions().filter(
+    (item) => resolveClassCode(item.classCode) !== target
+  );
+  if (remaining.length === 0) {
+    window.localStorage.removeItem(CANVAS_SUBMISSIONS_KEY);
+  } else {
+    window.localStorage.setItem(CANVAS_SUBMISSIONS_KEY, JSON.stringify(remaining));
   }
 }
 
@@ -250,6 +299,7 @@ export function saveCanvasSubmission(input: {
     id,
     studentId: currentProfile?.studentId ?? "local",
     studentName: (input.studentName ?? currentProfile?.name ?? "Siswa").trim(),
+    classCode: resolveClassCode(currentProfile?.classCode),
     mode: input.mode,
     wordTarget:
       input.wordTarget?.trim() ||
@@ -344,5 +394,37 @@ export function setTeacherAuthenticated(value: boolean): void {
     window.sessionStorage.setItem(TEACHER_AUTH_KEY, "true");
   } else {
     window.sessionStorage.removeItem(TEACHER_AUTH_KEY);
+    window.sessionStorage.removeItem(TEACHER_CLASS_KEY);
   }
+}
+
+/** Kelas aktif guru (sesi). Sesi lama tanpa data kelas otomatis memakai kelas bawaan `DEFAULT`. */
+export function getTeacherClass(): TeacherClassSession {
+  if (typeof window === "undefined") return DEFAULT_TEACHER_CLASS;
+  try {
+    const raw = window.sessionStorage.getItem(TEACHER_CLASS_KEY);
+    if (!raw) return DEFAULT_TEACHER_CLASS;
+    const parsed = JSON.parse(raw) as Partial<TeacherClassSession>;
+    const code = resolveClassCode(parsed.code);
+    if (code === DEFAULT_CLASS_CODE) return DEFAULT_TEACHER_CLASS;
+    return {
+      code,
+      name: typeof parsed.name === "string" && parsed.name ? parsed.name : code,
+      teacherName: typeof parsed.teacherName === "string" ? parsed.teacherName : "",
+    };
+  } catch {
+    return DEFAULT_TEACHER_CLASS;
+  }
+}
+
+export function setTeacherClass(session: TeacherClassSession): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.setItem(
+    TEACHER_CLASS_KEY,
+    JSON.stringify({
+      code: resolveClassCode(session.code),
+      name: session.name,
+      teacherName: session.teacherName,
+    })
+  );
 }
