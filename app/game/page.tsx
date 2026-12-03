@@ -35,6 +35,7 @@ import {
   computeTeamStandings,
   enterGameRoomBreak,
   formatScoreId,
+  formatTeamDisplayName,
   incrementRoomTeamScore,
   joinGameRoom,
   subscribeGameRoom,
@@ -43,6 +44,7 @@ import {
   TEAMS,
   type GameRoom,
   type TeamId,
+  type TeamMode,
 } from "@/lib/realtime";
 import { playCorrect, playSuccess, playTap, playWrong } from "@/lib/sfx";
 import {
@@ -412,6 +414,8 @@ export default function GamePage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [pickingTeamId, setPickingTeamId] = useState<TeamId | null>(null);
+  const [teamPickError, setTeamPickError] = useState<string | null>(null);
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
   const [inspectTeamId, setInspectTeamId] = useState<TeamId>("lapis");
   const [bonusBanner, setBonusBanner] = useState<{
@@ -442,6 +446,7 @@ export default function GamePage() {
   const lastBonusIdRef = useRef<number | null>(null);
   const bonusTimerRef = useRef<number | null>(null);
   const fallbackBreakRoundRef = useRef<number | null>(null);
+  const autoAssignKeyRef = useRef<string | null>(null);
 
   const clearPlayTimers = useCallback(() => {
     if (advanceTimerRef.current) {
@@ -621,6 +626,35 @@ export default function GamePage() {
     };
   }, [room?.code, room?.status, room?.round, room?.roundEndsAt, serverOffsetMs, clearPlayTimers]);
 
+  // Jika guru mengalihkan mode dari `manual` kembali ke `auto` saat siswa belum memilih kelompok,
+  // otomatis gabungkan siswa secara seimbang agar tidak tertahan di layar pilih kelompok.
+  useEffect(() => {
+    if (
+      gameMode !== "class" ||
+      !room ||
+      !student ||
+      room.teamMode === "manual" ||
+      room.players?.[student.studentId] ||
+      joining ||
+      pickingTeamId
+    ) {
+      return;
+    }
+    const key = `${room.code}:${student.studentId}`;
+    if (autoAssignKeyRef.current === key) return;
+    autoAssignKeyRef.current = key;
+
+    void joinGameRoom(room.code, {
+      studentId: student.studentId,
+      name: student.name,
+    }).then((res) => {
+      if (res.ok && res.team) {
+        setRoom(res.room);
+        setInspectTeamId(res.team);
+      }
+    });
+  }, [gameMode, room, student, joining, pickingTeamId]);
+
   // Spanduk perayaan saat guru memberi poin bonus (+1/+2)
   useEffect(() => {
     const notice = room?.lastBonusNotice;
@@ -639,7 +673,7 @@ export default function GamePage() {
     playSuccess();
     setBonusBanner({
       id: notice.id,
-      teamName: meta.name,
+      teamName: formatTeamDisplayName(notice.team, room?.teamMode),
       teamColor: meta.color,
       textOnBg: meta.textOnBg,
       amount: notice.amount,
@@ -647,7 +681,7 @@ export default function GamePage() {
 
     if (bonusTimerRef.current) window.clearTimeout(bonusTimerRef.current);
     bonusTimerRef.current = window.setTimeout(() => setBonusBanner(null), 5500);
-  }, [room?.lastBonusNotice]);
+  }, [room?.lastBonusNotice, room?.teamMode]);
 
   const standings = useMemo(() => (room ? computeTeamStandings(room) : []), [room]);
 
@@ -660,7 +694,16 @@ export default function GamePage() {
   const myPlayer = room?.players?.[student.studentId];
   const myTeamId: TeamId | null = myPlayer?.team ?? null;
   const myTeamMeta = myTeamId ? TEAM_MAP[myTeamId] : null;
+  const activeTeamMode: TeamMode = room?.teamMode === "manual" ? "manual" : "auto";
+  const isManualMode = activeTeamMode === "manual";
   const inClassLobby = gameMode === "class";
+  const needsInitialManualPick = Boolean(
+    inClassLobby &&
+      room &&
+      !myTeamMeta &&
+      isManualMode &&
+      (room.status === "waiting" || room.status === "playing" || room.status === "break")
+  );
   const isClassPlaying =
     inClassLobby && Boolean(room && myTeamId && room.status === "playing");
   const isTimeUp = isClassPlaying && room?.roundEndsAt !== null && remainingMs <= 0;
@@ -670,11 +713,26 @@ export default function GamePage() {
     isClassPlaying && currentRoundKey && paidRoundKey === currentRoundKey
   );
 
+  const memberCountByTeam: Record<TeamId, number> = {
+    lapis: 0,
+    terakota: 0,
+    emas: 0,
+    plum: 0,
+  };
+  if (room?.players) {
+    for (const p of Object.values(room.players)) {
+      if (p?.team && memberCountByTeam[p.team] !== undefined) {
+        memberCountByTeam[p.team] += 1;
+      }
+    }
+  }
+
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (joining) return;
     setJoining(true);
     setJoinError(null);
+    setTeamPickError(null);
     try {
       const res = await joinGameRoom(roomInput, {
         studentId: student.studentId,
@@ -685,11 +743,14 @@ export default function GamePage() {
         return;
       }
       playTap();
+      autoAssignKeyRef.current = null;
       lastBonusIdRef.current = res.room.lastBonusNotice?.id ?? null;
       lastRoundKeyRef.current = `${res.room.code}:${res.room.round}`;
       setJoinedCode(res.room.code);
       setRoom(res.room);
-      setInspectTeamId(res.team);
+      if (res.team) {
+        setInspectTeamId(res.team);
+      }
       clearPlayTimers();
       setPhase("intro");
       setStatus("idle");
@@ -702,6 +763,36 @@ export default function GamePage() {
     }
   };
 
+  const handleSelectManualTeam = async (targetTeamId: TeamId) => {
+    if (!room || pickingTeamId) return;
+    if (myTeamId === targetTeamId) return;
+    if (myTeamId && room.status !== "waiting") return;
+
+    setPickingTeamId(targetTeamId);
+    setTeamPickError(null);
+    try {
+      const res = await joinGameRoom(
+        room.code,
+        {
+          studentId: student.studentId,
+          name: student.name,
+        },
+        targetTeamId
+      );
+      if (!res.ok) {
+        setTeamPickError(res.error);
+        return;
+      }
+      playTap();
+      setRoom(res.room);
+      if (res.team) {
+        setInspectTeamId(res.team);
+      }
+    } finally {
+      setPickingTeamId(null);
+    }
+  };
+
   const handleLeaveRoom = () => {
     clearPlayTimers();
     writeStoredRoundTicket("", 0);
@@ -711,9 +802,11 @@ export default function GamePage() {
     setRoom(null);
     setRoomInput("");
     setJoinError(null);
+    setTeamPickError(null);
     setBonusBanner(null);
     lastRoundKeyRef.current = null;
     scoredSpanRef.current = null;
+    autoAssignKeyRef.current = null;
     setPhase("intro");
     setStatus("idle");
     if (typeof window !== "undefined") {
@@ -979,18 +1072,20 @@ export default function GamePage() {
           </button>
         </div>
 
-        {inClassLobby && room && myTeamMeta && (
+        {inClassLobby && room && (
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="inline-flex items-center gap-2 rounded-full border border-black/10 px-3.5 py-1.5 text-xs font-bold shadow-xs"
-              style={{
-                background: myTeamMeta.color,
-                color: myTeamMeta.textOnBg,
-              }}
-            >
-              Tim {myTeamMeta.name}
-              {myPlayer && myPlayer.points > 0 ? ` · ${myPlayer.points} bentang` : ""}
-            </span>
+            {myTeamMeta && (
+              <span
+                className="inline-flex items-center gap-2 rounded-full border border-black/10 px-3.5 py-1.5 text-xs font-bold shadow-xs"
+                style={{
+                  background: myTeamMeta.color,
+                  color: myTeamMeta.textOnBg,
+                }}
+              >
+                {formatTeamDisplayName(myTeamMeta.id, activeTeamMode)}
+                {myPlayer && myPlayer.points > 0 ? ` · ${myPlayer.points} bentang` : ""}
+              </span>
+            )}
             <button
               type="button"
               onClick={handleLeaveRoom}
@@ -1022,7 +1117,7 @@ export default function GamePage() {
               <Sparkles className="h-4.5 w-4.5" strokeWidth={2.1} />
             </span>
             <p className="text-xs font-bold text-lapis sm:text-sm">
-              Tim {bonusBanner.teamName} meraih{" "}
+              {bonusBanner.teamName} meraih{" "}
               <span className="text-terracotta-deep">
                 +{bonusBanner.amount} Poin Bonus
               </span>{" "}
@@ -1242,7 +1337,7 @@ export default function GamePage() {
         )}
 
         {/* ── TANTANGAN KELAS: FORM GABUNG RUANG ── */}
-        {inClassLobby && (!room || !myTeamMeta) && (
+        {inClassLobby && (!room || (!myTeamMeta && !needsInitialManualPick)) && (
           <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
             <h2 className="text-xl font-bold text-lapis sm:text-2xl">
               Gabung Ruang Tantangan Kelas
@@ -1302,22 +1397,210 @@ export default function GamePage() {
           </div>
         )}
 
+        {/* ── TANTANGAN KELAS: PILIH KELOMPOK MANUAL (AWAL MASUK DI WAITING / LATE JOIN DI PLAYING) ── */}
+        {needsInitialManualPick && room && (
+          <div className="px-4 py-7 text-center sm:px-10 sm:py-10">
+            {room.status !== "waiting" && (
+              <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-brass bg-lapis px-3.5 py-1 text-xs font-bold text-brass">
+                <Clock className="h-3.5 w-3.5" />
+                {room.status === "playing"
+                  ? `Ronde ${room.round} Sedang Berlangsung`
+                  : `Jeda Ronde ${room.round}`}
+              </span>
+            )}
+            <h2 className="text-xl font-bold text-lapis sm:text-2xl">
+              Pilih Kelompokmu (1–4)
+            </h2>
+            <p className="mx-auto mt-2 max-w-[48ch] text-sm leading-relaxed text-ink-soft">
+              {room.status === "waiting"
+                ? "Ketuk salah satu kartu kelompok di bawah sesuai arahan guru sebelum ronde dimulai."
+                : "Ronde sudah dimulai. Pilih kelompokmu satu kali untuk langsung bergabung (pilihan langsung terkunci)."}
+            </p>
+
+            <div
+              role="radiogroup"
+              aria-label="Pilih Kelompok 1 sampai 4"
+              className="mx-auto mt-5 grid max-w-md grid-cols-2 gap-3"
+            >
+              {TEAMS.map((t) => {
+                const isPickingThis = pickingTeamId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    disabled={Boolean(pickingTeamId)}
+                    onClick={() => void handleSelectManualTeam(t.id)}
+                    style={{
+                      borderColor: `${t.color}80`,
+                    }}
+                    className="group flex min-h-[4.75rem] flex-col items-start justify-between rounded-2xl border-2 bg-ivory px-3.5 py-3 text-left shadow-[var(--shadow-paper)] transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-paper-lift)] active:translate-y-0 disabled:opacity-60"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className="inline-flex items-center rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold"
+                        style={{
+                          background: t.color,
+                          color: t.textOnBg,
+                        }}
+                      >
+                        Kelompok {t.groupNumber}
+                      </span>
+                      <span
+                        aria-hidden
+                        className="h-3 w-3 shrink-0 rounded-full border border-black/10"
+                        style={{ background: t.color }}
+                      />
+                    </div>
+                    <div className="mt-2">
+                      <p className="text-sm font-extrabold text-lapis sm:text-base">
+                        {isPickingThis ? "Masuk…" : `Tim ${t.name}`}
+                      </p>
+                      <p className="text-[0.72rem] font-medium text-ink-soft tabular-nums">
+                        {memberCountByTeam[t.id]} siswa
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {teamPickError && (
+              <p
+                role="alert"
+                className="mx-auto mt-4 max-w-md rounded-xl border border-terracotta/50 bg-terracotta/10 px-4 py-2.5 text-xs font-semibold text-terracotta-deep"
+              >
+                {teamPickError}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* ── TANTANGAN KELAS FASE 1: WAITING ── */}
         {inClassLobby && room && myTeamMeta && room.status === "waiting" && (
-          <div className="px-6 py-8 text-center sm:px-10 sm:py-10">
+          <div className="px-4 py-8 text-center sm:px-10 sm:py-10">
             <span
-              className="inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-1.5 text-sm font-bold"
+              className="inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-1.5 text-xs font-bold sm:text-sm"
               style={{
                 background: myTeamMeta.color,
                 color: myTeamMeta.textOnBg,
               }}
             >
-              Kamu bergabung di Tim {myTeamMeta.name}
+              {isManualMode
+                ? `Kamu di Kelompok ${myTeamMeta.groupNumber} · Tim ${myTeamMeta.name} — Menunggu guru memulai`
+                : `Kamu bergabung di Tim ${myTeamMeta.name}`}
             </span>
             <h2 className="mt-4 text-xl font-bold text-lapis sm:text-2xl">
               Menunggu guru memulai Ronde {room.round}…
             </h2>
-            <p className="mx-auto mt-2 max-w-[50ch] text-sm leading-relaxed text-ink-soft">
+
+            {isManualMode && (
+              <div className="mx-auto mt-5 max-w-md">
+                <div
+                  role="radiogroup"
+                  aria-label="Ubah pilihan Kelompok 1 sampai 4 sebelum ronde dimulai"
+                  className="grid grid-cols-2 gap-3"
+                >
+                  {TEAMS.map((t) => {
+                    const isSelected = myTeamMeta.id === t.id;
+                    const isPickingThis = pickingTeamId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={Boolean(pickingTeamId)}
+                        onClick={() => void handleSelectManualTeam(t.id)}
+                        style={
+                          isSelected
+                            ? {
+                                background: t.color,
+                                color: t.textOnBg,
+                                borderColor: t.color,
+                              }
+                            : {
+                                borderColor: `${t.color}66`,
+                              }
+                        }
+                        className={`flex min-h-[4.75rem] flex-col items-start justify-between rounded-2xl border-2 px-3.5 py-3 text-left transition-all disabled:opacity-65 ${
+                          isSelected
+                            ? "shadow-[var(--shadow-paper-lift)] ring-2 ring-brass ring-offset-2 ring-offset-parchment"
+                            : "bg-ivory shadow-[var(--shadow-paper)] hover:-translate-y-0.5 active:translate-y-0"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span
+                            className="inline-flex items-center rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold"
+                            style={
+                              isSelected
+                                ? {
+                                    background: "rgba(255, 253, 249, 0.2)",
+                                    color: t.textOnBg,
+                                  }
+                                : {
+                                    background: t.color,
+                                    color: t.textOnBg,
+                                  }
+                            }
+                          >
+                            Kelompok {t.groupNumber}
+                          </span>
+                          {isSelected ? (
+                            <span
+                              className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
+                              style={{
+                                background: "rgba(255, 253, 249, 0.24)",
+                                color: t.textOnBg,
+                              }}
+                            >
+                              <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden
+                              className="h-3 w-3 shrink-0 rounded-full border border-black/10"
+                              style={{ background: t.color }}
+                            />
+                          )}
+                        </div>
+                        <div className="mt-2">
+                          <p
+                            className={`text-sm font-extrabold sm:text-base ${
+                              isSelected ? "" : "text-lapis"
+                            }`}
+                          >
+                            {isPickingThis ? "Memindah…" : `Tim ${t.name}`}
+                          </p>
+                          <p
+                            className={`text-[0.72rem] font-medium tabular-nums ${
+                              isSelected ? "opacity-85" : "text-ink-soft"
+                            }`}
+                          >
+                            {memberCountByTeam[t.id]} siswa
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-xs text-ink-soft">
+                  Salah ketuk? Ketuk kelompok lain di atas sebelum guru memulai Ronde{" "}
+                  {room.round}.
+                </p>
+                {teamPickError && (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-xl border border-terracotta/50 bg-terracotta/10 px-4 py-2.5 text-xs font-semibold text-terracotta-deep"
+                  >
+                    {teamPickError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <p className="mx-auto mt-3 max-w-[50ch] text-sm leading-relaxed text-ink-soft">
               Tiket masuk ronde hanya <strong>{GAME_ROUND_ENERGY_COST} Energi</strong> sekali
               untuk menyusun hingga <strong>{CLASS_MAX_SPANS_PER_ROUND} kalimat</strong>{" "}
               beruntun. Pemenang ditentukan secara adil dari skor rata-rata tim ditambah bonus
@@ -1335,7 +1618,7 @@ export default function GamePage() {
             </span>
             <h2 className="mt-4 text-xl font-bold text-lapis sm:text-2xl">
               {canPlay
-                ? `Ayo bantu Tim ${myTeamMeta.name}!`
+                ? `Ayo bantu ${formatTeamDisplayName(myTeamMeta.id, activeTeamMode)}!`
                 : "Energimu belum cukup untuk tiket ronde ini"}
             </h2>
             <p className="mx-auto mt-2 max-w-[52ch] text-sm leading-relaxed text-ink-soft sm:text-base">
@@ -1388,7 +1671,10 @@ export default function GamePage() {
             </h2>
             <p className="mx-auto mt-2 max-w-[50ch] text-sm leading-relaxed text-ink-soft">
               Luar biasa! Kamu telah menyumbang bentang maksimal untuk{" "}
-              <strong className="text-lapis">Tim {myTeamMeta.name}</strong> di ronde ini.
+              <strong className="text-lapis">
+                {formatTeamDisplayName(myTeamMeta.id, activeTeamMode)}
+              </strong>{" "}
+              di ronde ini.
               Tunggu hitung mundur selesai ({formatCountdown(remainingMs)}) untuk melihat
               klasemen jeda.
             </p>
@@ -1424,7 +1710,9 @@ export default function GamePage() {
                     </p>
                     <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
                       {leaders.length > 0
-                        ? `Juara Tantangan Kelas: Tim ${leaders.map((l) => l.team.name).join(" & ")}`
+                        ? `Juara Tantangan Kelas: ${leaders
+                            .map((l) => formatTeamDisplayName(l.team.id, activeTeamMode))
+                            .join(" & ")}`
                         : "Juara Tantangan Kelas"}
                     </h2>
                     {leaders.length > 0 && (
@@ -1446,7 +1734,9 @@ export default function GamePage() {
                     </span>
                     <h2 className="mt-3 text-xl font-bold text-lapis sm:text-2xl">
                       {leaders.length > 0
-                        ? `Pemimpin Sementara: Tim ${leaders.map((l) => l.team.name).join(" & ")}`
+                        ? `Pemimpin Sementara: ${leaders
+                            .map((l) => formatTeamDisplayName(l.team.id, activeTeamMode))
+                            .join(" & ")}`
                         : "Klasemen Sementara"}
                     </h2>
                     <p className="mx-auto mt-1 max-w-[50ch] text-xs text-ink-soft sm:text-sm">
@@ -1472,7 +1762,8 @@ export default function GamePage() {
                     </span>
                     <div>
                       <p className="text-xs font-semibold text-ink-soft">
-                        Kontribusi Pribadimu · Tim {myTeamMeta.name}
+                        Kontribusi Pribadimu ·{" "}
+                        {formatTeamDisplayName(myTeamMeta.id, activeTeamMode)}
                       </p>
                       <p className="text-base font-extrabold text-lapis tabular-nums sm:text-lg">
                         Kontribusimu: {myPlayer.points} bentang
@@ -1532,7 +1823,7 @@ export default function GamePage() {
                               style={{ background: entry.team.color }}
                             />
                             <span className="text-sm font-bold text-lapis">
-                              Tim {entry.team.name}
+                              {formatTeamDisplayName(entry.team.id, activeTeamMode)}
                               {isMine ? " (Timmu)" : ""}
                             </span>
                             {isFirst && (
@@ -1760,7 +2051,8 @@ export default function GamePage() {
                     </span>
                     {isClassPlaying && myTeamMeta && (
                       <span className="text-xs font-semibold text-parchment/90">
-                        +1 bentang untuk Tim {myTeamMeta.name}
+                        +1 bentang untuk{" "}
+                        {formatTeamDisplayName(myTeamMeta.id, activeTeamMode)}
                       </span>
                     )}
                   </div>

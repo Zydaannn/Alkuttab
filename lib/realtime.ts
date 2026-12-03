@@ -13,8 +13,11 @@ import type { KhatSubmissionMode, StudentProfile } from "./student";
 
 export type TeamId = "lapis" | "terakota" | "emas" | "plum";
 
+export type TeamMode = "auto" | "manual";
+
 export interface TeamMeta {
   id: TeamId;
+  groupNumber: 1 | 2 | 3 | 4;
   name: string;
   color: string;
   bgSoft: string;
@@ -24,6 +27,7 @@ export interface TeamMeta {
 export const TEAMS: TeamMeta[] = [
   {
     id: "lapis",
+    groupNumber: 1,
     name: "Lapis",
     color: "#1B355C",
     bgSoft: "rgba(27, 53, 92, 0.12)",
@@ -31,6 +35,7 @@ export const TEAMS: TeamMeta[] = [
   },
   {
     id: "terakota",
+    groupNumber: 2,
     name: "Terakota",
     color: "#D8633C",
     bgSoft: "rgba(216, 99, 60, 0.14)",
@@ -38,6 +43,7 @@ export const TEAMS: TeamMeta[] = [
   },
   {
     id: "emas",
+    groupNumber: 3,
     name: "Emas",
     color: "#C9963B",
     bgSoft: "rgba(201, 150, 59, 0.18)",
@@ -45,6 +51,7 @@ export const TEAMS: TeamMeta[] = [
   },
   {
     id: "plum",
+    groupNumber: 4,
     name: "Plum",
     color: "#6B2D4F",
     bgSoft: "rgba(107, 45, 79, 0.12)",
@@ -58,6 +65,18 @@ export const TEAM_MAP: Record<TeamId, TeamMeta> = {
   emas: TEAMS[2],
   plum: TEAMS[3],
 };
+
+/** Memformat nama tim sesuai mode: "Kelompok X · Tim Y" saat manual, atau "Tim Y" saat otomatis. */
+export function formatTeamDisplayName(
+  teamId: TeamId,
+  teamMode?: TeamMode
+): string {
+  const meta = TEAM_MAP[teamId];
+  if (!meta) return "";
+  return teamMode === "manual"
+    ? `Kelompok ${meta.groupNumber} · Tim ${meta.name}`
+    : `Tim ${meta.name}`;
+}
 
 export interface RemoteStudentRecord {
   studentId: string;
@@ -126,6 +145,7 @@ export interface RoomBonusNotice {
 export interface GameRoom {
   code: string;
   status: GameRoomStatus;
+  teamMode?: TeamMode;
   round: number;
   roundDurationSec: RoundDurationSec;
   roundEndsAt: number | null;
@@ -590,6 +610,10 @@ function normalizeStatus(raw: unknown): GameRoomStatus {
   return "waiting";
 }
 
+function normalizeTeamMode(raw: unknown): TeamMode {
+  return raw === "manual" ? "manual" : "auto";
+}
+
 function normalizeRoom(code: string, raw: Partial<GameRoom>): GameRoom {
   const teams: Record<TeamId, { score: number }> = {
     lapis: { score: Number(raw.teams?.lapis?.score ?? 0) },
@@ -621,6 +645,7 @@ function normalizeRoom(code: string, raw: Partial<GameRoom>): GameRoom {
   return {
     code: raw.code || code,
     status: normalizeStatus(raw.status),
+    teamMode: normalizeTeamMode(raw.teamMode),
     round: typeof raw.round === "number" && raw.round >= 1 ? raw.round : 1,
     roundDurationSec: normalizeDuration(raw.roundDurationSec),
     roundEndsAt: typeof raw.roundEndsAt === "number" ? raw.roundEndsAt : null,
@@ -680,6 +705,7 @@ export async function createGameRoom(
       const room: GameRoom = {
         code,
         status: "waiting",
+        teamMode: "auto",
         round: 1,
         roundDurationSec: 90,
         roundEndsAt: null,
@@ -741,10 +767,80 @@ export function subscribeGameRoom(
   }
 }
 
+export async function setJisrTeamMode(
+  code: string,
+  mode: TeamMode
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  const cleanCode = code.trim().toUpperCase();
+  if (!db || !cleanCode || (mode !== "auto" && mode !== "manual")) return false;
+
+  try {
+    const res = await runTransaction(ref(db, `rooms/${cleanCode}`), (current) => {
+      if (!current || typeof current !== "object") return current;
+      const roomObj = current as Partial<GameRoom>;
+      if (normalizeStatus(roomObj.status) !== "waiting") return undefined;
+      return {
+        ...roomObj,
+        teamMode: mode,
+      };
+    });
+    return res.committed;
+  } catch {
+    return false;
+  }
+}
+
+export async function moveJisrParticipantTeam(
+  code: string,
+  studentId: string,
+  targetTeamId: TeamId
+): Promise<boolean> {
+  const db = getRealtimeDb();
+  const cleanCode = code.trim().toUpperCase();
+  if (!db || !cleanCode || !studentId || !TEAM_MAP[targetTeamId]) return false;
+
+  try {
+    const res = await runTransaction(ref(db, `rooms/${cleanCode}`), (current) => {
+      if (!current || typeof current !== "object") return current;
+      const roomObj = current as Partial<GameRoom>;
+      if (normalizeStatus(roomObj.status) !== "waiting") return undefined;
+
+      const playersMap: Record<string, RoomPlayer> =
+        roomObj.players && typeof roomObj.players === "object"
+          ? { ...(roomObj.players as Record<string, RoomPlayer>) }
+          : {};
+
+      const existing = playersMap[studentId];
+      if (!existing) return undefined;
+      if (existing.team === targetTeamId) return roomObj;
+
+      playersMap[studentId] = {
+        ...existing,
+        team: targetTeamId,
+      };
+
+      return {
+        ...roomObj,
+        players: playersMap,
+      };
+    });
+    return res.committed;
+  } catch {
+    return false;
+  }
+}
+
+export type JoinGameRoomResult =
+  | { ok: true; room: GameRoom; team: TeamId; needsTeamSelection?: false }
+  | { ok: true; room: GameRoom; team: null; needsTeamSelection: true }
+  | { ok: false; error: string };
+
 export async function joinGameRoom(
   code: string,
-  student: { studentId: string; name: string }
-): Promise<{ ok: true; room: GameRoom; team: TeamId } | { ok: false; error: string }> {
+  student: { studentId: string; name: string },
+  preferredTeamId?: TeamId
+): Promise<JoinGameRoomResult> {
   const db = getRealtimeDb();
   if (!db) {
     return {
@@ -768,26 +864,73 @@ export async function joinGameRoom(
       };
     }
 
-    const playersRef = ref(db, `rooms/${cleanCode}/players`);
     const teamIds: TeamId[] = ["lapis", "terakota", "emas", "plum"];
+    const validPreferred =
+      preferredTeamId && TEAM_MAP[preferredTeamId] ? preferredTeamId : null;
     let assignedTeam: TeamId = "lapis";
+    let needsTeamSelection = false;
 
-    const txResult = await runTransaction(playersRef, (currentPlayers) => {
+    const txResult = await runTransaction(roomRef, (current) => {
+      needsTeamSelection = false;
+      if (!current || typeof current !== "object") return current;
+
+      const roomObj = current as Partial<GameRoom>;
+      const roomStatus = normalizeStatus(roomObj.status);
+      const roomTeamMode = normalizeTeamMode(roomObj.teamMode);
       const playersMap: Record<string, RoomPlayer> =
-        currentPlayers && typeof currentPlayers === "object"
-          ? { ...(currentPlayers as Record<string, RoomPlayer>) }
+        roomObj.players && typeof roomObj.players === "object"
+          ? { ...(roomObj.players as Record<string, RoomPlayer>) }
           : {};
 
       const existing = playersMap[student.studentId];
       if (existing && TEAM_MAP[existing.team]) {
+        if (roomTeamMode === "manual" && roomStatus === "waiting" && validPreferred) {
+          assignedTeam = validPreferred;
+          playersMap[student.studentId] = {
+            ...existing,
+            name: student.name,
+            team: validPreferred,
+          };
+          return {
+            ...roomObj,
+            players: playersMap,
+          };
+        }
+
         assignedTeam = existing.team;
         if (existing.name !== student.name) {
           playersMap[student.studentId] = {
             ...existing,
             name: student.name,
           };
+          return {
+            ...roomObj,
+            players: playersMap,
+          };
         }
-        return playersMap;
+        return roomObj;
+      }
+
+      if (roomTeamMode === "manual") {
+        if (validPreferred) {
+          assignedTeam = validPreferred;
+          playersMap[student.studentId] = {
+            studentId: student.studentId,
+            name: student.name,
+            team: validPreferred,
+            points: 0,
+            joinedAt: Date.now(),
+          };
+          return {
+            ...roomObj,
+            players: playersMap,
+          };
+        }
+
+        if (roomStatus === "waiting" || roomStatus === "playing" || roomStatus === "break") {
+          needsTeamSelection = true;
+          return undefined;
+        }
       }
 
       const counts: Record<TeamId, number> = {
@@ -816,8 +959,20 @@ export async function joinGameRoom(
         joinedAt: Date.now(),
       };
 
-      return playersMap;
+      return {
+        ...roomObj,
+        players: playersMap,
+      };
     });
+
+    if (needsTeamSelection) {
+      const latestRoomSnap = await get(roomRef);
+      const updatedRoom = normalizeRoom(
+        cleanCode,
+        (latestRoomSnap.exists() ? latestRoomSnap.val() : snap.val()) as Partial<GameRoom>
+      );
+      return { ok: true, room: updatedRoom, team: null, needsTeamSelection: true };
+    }
 
     if (!txResult.committed) {
       return {

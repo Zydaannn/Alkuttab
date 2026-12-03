@@ -28,8 +28,11 @@ import {
   enterGameRoomBreak,
   finalizeGameRoom,
   formatScoreId,
+  formatTeamDisplayName,
   grantTeamBonusInRoom,
+  moveJisrParticipantTeam,
   resetGameRoomMatch,
+  setJisrTeamMode,
   startGameRoomRound,
   subscribeGameRoom,
   subscribeServerTimeOffset,
@@ -38,6 +41,7 @@ import {
   type GameRoom,
   type RoundDurationSec,
   type TeamId,
+  type TeamMode,
 } from "@/lib/realtime";
 import { playSuccess, playTap } from "@/lib/sfx";
 
@@ -108,6 +112,8 @@ export default function JisrHostTab() {
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const [teamModeBusy, setTeamModeBusy] = useState(false);
+  const [movingStudentId, setMovingStudentId] = useState<string | null>(null);
   const [bonusBusyTeam, setBonusBusyTeam] = useState<TeamId | null>(null);
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -207,7 +213,7 @@ export default function JisrHostTab() {
     playSuccess();
     setBonusBanner({
       id: notice.id,
-      teamName: meta.name,
+      teamName: formatTeamDisplayName(notice.team, room?.teamMode),
       teamColor: meta.color,
       textOnBg: meta.textOnBg,
       amount: notice.amount,
@@ -215,7 +221,7 @@ export default function JisrHostTab() {
 
     if (bonusTimerRef.current) window.clearTimeout(bonusTimerRef.current);
     bonusTimerRef.current = window.setTimeout(() => setBonusBanner(null), 5500);
-  }, [room?.lastBonusNotice]);
+  }, [room?.lastBonusNotice, room?.teamMode]);
 
   useEffect(() => {
     return () => {
@@ -327,6 +333,40 @@ export default function JisrHostTab() {
     }
   };
 
+  const handleSetTeamMode = async (nextMode: TeamMode) => {
+    if (!room || room.status !== "waiting" || teamModeBusy || busy) return;
+    const currentMode: TeamMode = room.teamMode === "manual" ? "manual" : "auto";
+    if (currentMode === nextMode) return;
+    setTeamModeBusy(true);
+    setErrorMsg(null);
+    try {
+      const ok = await setJisrTeamMode(room.code, nextMode);
+      if (ok) {
+        playTap();
+      } else {
+        setErrorMsg("Mode tim hanya dapat diubah sebelum ronde dimulai.");
+      }
+    } finally {
+      setTeamModeBusy(false);
+    }
+  };
+
+  const handleMoveParticipant = async (studentId: string, targetTeamId: TeamId) => {
+    if (!room || room.status !== "waiting" || movingStudentId || busy) return;
+    setMovingStudentId(studentId);
+    setErrorMsg(null);
+    try {
+      const ok = await moveJisrParticipantTeam(room.code, studentId, targetTeamId);
+      if (ok) {
+        playTap();
+      } else {
+        setErrorMsg("Gagal memindahkan siswa. Pastikan permainan masih di lobi tunggu.");
+      }
+    } finally {
+      setMovingStudentId(null);
+    }
+  };
+
   if (!roomCode || !room) {
     return (
       <div className="mx-auto flex max-w-lg flex-col items-center py-8 text-center">
@@ -388,6 +428,7 @@ export default function JisrHostTab() {
   }
 
   const playersCount = Object.keys(room.players ?? {}).length;
+  const activeTeamMode: TeamMode = room.teamMode === "manual" ? "manual" : "auto";
   const maxFinalScore = Math.max(2, ...standings.map((s) => s.finalScore));
   const bestScore = standings[0]?.finalScore ?? 0;
   const bestSpans = standings[0]?.totalSpans ?? 0;
@@ -428,6 +469,11 @@ export default function JisrHostTab() {
                 <Users className="h-3.5 w-3.5 text-brass" />
                 {playersCount} siswa bergabung
               </span>
+              {activeTeamMode === "manual" && (
+                <span className="rounded-full border border-brass/50 bg-brass/20 px-3 py-0.5 text-xs font-bold text-brass">
+                  Pilih Kelompok (1–4)
+                </span>
+              )}
             </div>
 
             <p className="mt-3 text-xs font-medium uppercase tracking-wider text-parchment/75">
@@ -472,6 +518,46 @@ export default function JisrHostTab() {
                 <span className="font-mono text-4xl font-extrabold tracking-wider tabular-nums sm:text-5xl">
                   {formatCountdown(remainingMs)}
                 </span>
+              </div>
+            )}
+
+            {room.status === "waiting" && (
+              <div
+                role="radiogroup"
+                aria-label="Mode pembagian tim"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <span className="mr-1 text-xs font-semibold text-parchment/80">
+                  Mode Tim:
+                </span>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={activeTeamMode === "auto"}
+                  disabled={teamModeBusy || busy}
+                  onClick={() => void handleSetTeamMode("auto")}
+                  className={`min-h-9 rounded-full border px-3.5 text-xs font-bold transition-colors disabled:opacity-60 ${
+                    activeTeamMode === "auto"
+                      ? "border-brass bg-brass text-lapis-deep"
+                      : "border-parchment/30 bg-lapis-deep/70 text-parchment/85 hover:border-brass"
+                  }`}
+                >
+                  Acak Otomatis
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={activeTeamMode === "manual"}
+                  disabled={teamModeBusy || busy}
+                  onClick={() => void handleSetTeamMode("manual")}
+                  className={`min-h-9 rounded-full border px-3.5 text-xs font-bold transition-colors disabled:opacity-60 ${
+                    activeTeamMode === "manual"
+                      ? "border-brass bg-brass text-lapis-deep"
+                      : "border-parchment/30 bg-lapis-deep/70 text-parchment/85 hover:border-brass"
+                  }`}
+                >
+                  Pilih Kelompok (1–4)
+                </button>
               </div>
             )}
 
@@ -610,7 +696,7 @@ export default function JisrHostTab() {
               <Sparkles className="h-5 w-5" strokeWidth={2.1} />
             </span>
             <p className="text-sm font-bold text-lapis sm:text-base">
-              Tim {bonusBanner.teamName} meraih{" "}
+              {bonusBanner.teamName} meraih{" "}
               <span className="text-terracotta-deep">
                 +{bonusBanner.amount} Poin Bonus
               </span>{" "}
@@ -644,7 +730,9 @@ export default function JisrHostTab() {
           </p>
           <h2 className="mt-1 text-2xl font-bold text-lapis sm:text-3xl">
             {champions.length > 0
-              ? `Juara Tantangan Kelas: Tim ${champions.map((c) => c.team.name).join(" & ")}`
+              ? `Juara Tantangan Kelas: ${champions
+                  .map((c) => formatTeamDisplayName(c.team.id, activeTeamMode))
+                  .join(" & ")}`
               : "Pertandingan Selesai"}
           </h2>
           {champions.length > 0 && (
@@ -771,7 +859,9 @@ export default function JisrHostTab() {
                       className="h-4 w-4 rounded-full border border-black/10"
                       style={{ background: team.color }}
                     />
-                    <span className="text-base font-bold text-lapis">Tim {team.name}</span>
+                    <span className="text-base font-bold text-lapis">
+                      {formatTeamDisplayName(team.id, activeTeamMode)}
+                    </span>
                     {isLeader && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-brass/25 px-2.5 py-0.5 text-[0.7rem] font-bold text-lapis-deep">
                         {room.status === "final" ? (
@@ -850,9 +940,18 @@ export default function JisrHostTab() {
 
                 {/* Daftar Anggota Urut dari Kontribusi Bentang Tertinggi */}
                 <div className="mt-3 border-t border-rule/70 pt-3">
-                  <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-ink-soft">
-                    Kontribusi Anggota ({entry.memberCount})
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-ink-soft">
+                      {room.status === "waiting"
+                        ? `Anggota Terdaftar (${entry.memberCount})`
+                        : `Kontribusi Anggota (${entry.memberCount})`}
+                    </p>
+                    {room.status === "waiting" && entry.members.length > 0 && (
+                      <span className="text-[0.68rem] font-medium text-ink-soft">
+                        Pindah cepat: 1–4
+                      </span>
+                    )}
+                  </div>
                   {entry.members.length === 0 ? (
                     <p className="mt-1 text-xs text-ink-soft/75">
                       Belum ada siswa di tim ini.
@@ -861,6 +960,7 @@ export default function JisrHostTab() {
                     <ul className="mt-2 space-y-1.5">
                       {entry.members.map((m) => {
                         const isTop = entry.topContributorIds.includes(m.studentId);
+                        const isMovingThis = movingStudentId === m.studentId;
                         return (
                           <li
                             key={m.studentId}
@@ -879,9 +979,60 @@ export default function JisrHostTab() {
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 font-bold text-lapis tabular-nums">
-                              {m.points} bentang
-                            </span>
+                            {room.status === "waiting" ? (
+                              <div
+                                role="group"
+                                aria-label={`Pindah kelompok untuk ${m.name}`}
+                                className="flex shrink-0 items-center gap-1"
+                              >
+                                {TEAMS.map((targetTeam) => {
+                                  const isCurrent = m.team === targetTeam.id;
+                                  const inactiveTextColor =
+                                    targetTeam.id === "emas" ? "#8F6A1F" : targetTeam.color;
+                                  return (
+                                    <button
+                                      key={targetTeam.id}
+                                      type="button"
+                                      disabled={isCurrent || isMovingThis || busy}
+                                      aria-pressed={isCurrent}
+                                      aria-label={
+                                        isCurrent
+                                          ? `${m.name} saat ini di Kelompok ${targetTeam.groupNumber} · Tim ${targetTeam.name}`
+                                          : `Pindah ${m.name} ke Kelompok ${targetTeam.groupNumber} · Tim ${targetTeam.name}`
+                                      }
+                                      title={`Kelompok ${targetTeam.groupNumber} · Tim ${targetTeam.name}`}
+                                      onClick={() =>
+                                        void handleMoveParticipant(m.studentId, targetTeam.id)
+                                      }
+                                      style={
+                                        isCurrent
+                                          ? {
+                                              background: targetTeam.color,
+                                              color: targetTeam.textOnBg,
+                                              borderColor: targetTeam.color,
+                                            }
+                                          : {
+                                              background: targetTeam.bgSoft,
+                                              color: inactiveTextColor,
+                                              borderColor: `${targetTeam.color}66`,
+                                            }
+                                      }
+                                      className={`grid h-7 w-7 place-items-center rounded-lg border text-xs font-extrabold tabular-nums transition-all ${
+                                        isCurrent
+                                          ? "cursor-default ring-2 ring-brass/70 ring-offset-1 ring-offset-ivory"
+                                          : "hover:scale-105 hover:brightness-95 active:scale-95 disabled:opacity-50"
+                                      }`}
+                                    >
+                                      {targetTeam.groupNumber}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="shrink-0 font-bold text-lapis tabular-nums">
+                                {m.points} bentang
+                              </span>
+                            )}
                           </li>
                         );
                       })}
