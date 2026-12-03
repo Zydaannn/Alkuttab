@@ -163,7 +163,7 @@ export default function ManuscriptScrollHero({
     <section
       ref={trackRef}
       aria-label="Animasi manuskrip Alkuttab"
-      className="relative"
+      className="relative rounded-t-[2rem] sm:rounded-t-[3rem]"
       style={{
         height: useSequence ? "340svh" : "165svh",
         ["--p" as string]: 0,
@@ -197,8 +197,10 @@ export default function ManuscriptScrollHero({
 
         {useSequence ? (
           <div
-            className="relative aspect-video w-[min(100vw,1220px)] max-h-[88svh]"
+            className="relative aspect-video w-[min(100vw,1220px)] max-h-[88svh] origin-center"
             style={{
+              transform: "scale(var(--book-entry-scale, 1))",
+              willChange: "transform",
               WebkitMaskImage: sequenceMask,
               maskImage: sequenceMask,
             }}
@@ -215,7 +217,7 @@ export default function ManuscriptScrollHero({
             className="relative aspect-square w-[min(108vw,74svh)] sm:w-[min(86vw,70svh)]"
             style={{
               transform:
-                "translate3d(0, calc(var(--p) * -3.5%), 0) scale(calc(1 + var(--p) * 0.09))",
+                "translate3d(0, calc(var(--p) * -3.5%), 0) scale(calc(var(--book-entry-scale, 1) + var(--p) * 0.09))",
               willChange: "transform",
               WebkitMaskImage: fallbackMask,
               maskImage: fallbackMask,
