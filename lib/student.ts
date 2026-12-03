@@ -222,7 +222,7 @@ export function getCanvasSubmissions(): CanvasSubmission[] {
   }
 }
 
-export const GAME_ROUND_ENERGY_COST = 5;
+export const GAME_ROUND_ENERGY_COST = 50;
 
 /** Mengurangi Energi (mis. bermain 1 ronde Jisr Al-Kalam). Gagal bila Energi kurang. */
 export function spendEnergy(amount: number): {

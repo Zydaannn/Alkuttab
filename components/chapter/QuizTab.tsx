@@ -18,7 +18,7 @@ import {
 import type { QuizQuestion } from "@/data/chapters";
 import { hasArabicText, isAnswerMatch, joinArabicFragments } from "@/lib/arabic";
 import { playCorrect, playSuccess, playTap, playWrong } from "@/lib/sfx";
-import { rewardQuizEnergy } from "@/lib/student";
+import { INITIAL_STUDENT_ENERGY, rewardQuizEnergy } from "@/lib/student";
 import { useSingleAudio } from "@/lib/useSingleAudio";
 import { useStudent } from "@/lib/useStudent";
 import ArabicKeyboard from "./ArabicKeyboard";
@@ -201,7 +201,7 @@ export default function QuizTab({ chapterId, questions }: Props) {
             <Zap className="h-4 w-4 text-brass-deep" fill="currentColor" />
             {sessionEarned > 0
               ? `+${sessionEarned} Energi diperoleh sesi ini`
-              : `Total Energi kamu: ${student?.energy ?? 50}`}
+              : `Total Energi kamu: ${student?.energy ?? INITIAL_STUDENT_ENERGY}`}
           </span>
         </div>
 

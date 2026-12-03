@@ -13,7 +13,7 @@ import {
   resolveClassCode,
 } from "@/lib/classes";
 import { lookupClass } from "@/lib/realtime";
-import { saveStudentProfile } from "@/lib/student";
+import { INITIAL_STUDENT_ENERGY, saveStudentProfile } from "@/lib/student";
 import { useStudent } from "@/lib/useStudent";
 
 export default function StudentEntry() {
@@ -172,7 +172,7 @@ export default function StudentEntry() {
             </label>
             <p className="mt-1 text-center text-sm text-ink-soft">
               {editMode === "new"
-                ? "Membuat profil baru dengan 50 Energi tanpa menimpa data siswa sebelumnya."
+                ? `Membuat profil baru dengan ${INITIAL_STUDENT_ENERGY} Energi tanpa menimpa data siswa sebelumnya.`
                 : editMode === "rename"
                   ? "Energi dan progres belajarmu tetap tersimpan."
                   : "Cukup nama panggilan. Tanpa email, tanpa kata sandi."}
