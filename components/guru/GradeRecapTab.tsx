@@ -195,17 +195,35 @@ function summarizeStudentKhat(items: RemoteKhatSubmission[]): KhatSummary {
   };
 }
 
-function escapeCsvCell(value: string | number): string {
+function sanitizeExcelText(value: string): string {
   const raw = String(value ?? "");
-  // Netralkan awalan rumus Excel (=, +, -, @) pada teks bebas agar tidak memunculkan #NAME?
-  const str =
-    typeof value === "string" && raw !== "-" && /^[=+\-@]/.test(raw)
-      ? `'${raw}`
-      : raw;
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  // Netralkan awalan rumus Excel (=, +, -, @) pada teks bebas agar tidak memicu Formula Injection / #NAME?
+  if (raw !== "-" && /^[\t\r\n]*[=+\-@]/.test(raw)) {
+    return `'${raw}`;
   }
-  return str;
+  return raw;
+}
+
+function computeAutoColWidths(
+  tableRows: Array<Array<string | number>>,
+  minWidth = 8,
+  maxWidth = 40
+): Array<{ wch: number }> {
+  const colCount = tableRows.reduce((max, row) => Math.max(max, row.length), 0);
+  const widths: Array<{ wch: number }> = [];
+
+  for (let c = 0; c < colCount; c++) {
+    let longest = 0;
+    for (const row of tableRows) {
+      const cell = row[c];
+      if (cell === undefined || cell === null) continue;
+      const len = String(cell).length;
+      if (len > longest) longest = len;
+    }
+    widths.push({ wch: Math.min(maxWidth, Math.max(minWidth, longest + 3)) });
+  }
+
+  return widths;
 }
 
 function getLocalDateStamp(): string {
@@ -219,6 +237,7 @@ function getLocalDateStamp(): string {
 export default function GradeRecapTab({ students, submissions }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [infoOpen, setInfoOpen] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -331,68 +350,139 @@ export default function GradeRecapTab({ students, submissions }: Props) {
     (r) => r.lastActive > 0 && now - r.lastActive <= ACTIVE_WINDOW_MS
   ).length;
 
-  const handleExportCsv = () => {
-    if (rows.length === 0) return;
+  const handleExportExcel = async () => {
+    if (rows.length === 0 || exporting) return;
+    setExporting(true);
 
-    const header = [
-      "No",
-      "Nama Siswa",
-      "Progres Kuis (%)",
-      "Soal Kuis Benar",
-      "Total Karya Papan Khat",
-      "Karya Contoh Kata",
-      "Karya Tulis Bebas",
-      "Karya Khat Dinilai",
-      "Predikat Papan Khat",
-      "Ulasan Papan Khat",
-      "Energi",
-      "Status Aktif",
-      "Terakhir Aktif",
-    ];
+    try {
+      const XLSX = await import("xlsx");
+      const exportDate = new Date();
+      const exportNow = exportDate.getTime();
+      const exportedAtLabel = exportDate.toLocaleString("id-ID", {
+        dateStyle: "long",
+        timeStyle: "short",
+      });
 
-    const exportNow = Date.now();
-    const lines = [
-      header.map(escapeCsvCell).join(","),
-      ...rows.map((r, idx) => {
+      // ── Sheet 1: Rekap Nilai Siswa ──
+      const headers = [
+        "No",
+        "Nama Siswa",
+        "Progres Kuis (%)",
+        "Soal Kuis Benar",
+        "Total Karya Papan Khat",
+        "Karya Contoh Kata",
+        "Karya Tulis Bebas",
+        "Karya Khat Dinilai",
+        "Predikat Papan Khat",
+        "Ulasan Papan Khat",
+        "Energi",
+        "Status Aktif",
+        "Terakhir Aktif",
+      ];
+
+      const dataRows: Array<Array<string | number>> = rows.map((r, idx) => {
         const status = formatLastActive(r.lastActive, exportNow);
         return [
           idx + 1,
-          r.name,
+          sanitizeExcelText(r.name),
           r.quizScore,
-          `${r.correctCount} dari ${r.totalQuestions}`,
+          sanitizeExcelText(`${r.correctCount} dari ${r.totalQuestions}`),
           r.khat.total,
           r.khat.contohCount,
           r.khat.bebasCount,
           r.khat.gradedCount,
-          r.khat.bestGradeCsv,
-          r.khat.bestFeedback || "-",
+          sanitizeExcelText(r.khat.bestGradeCsv),
+          sanitizeExcelText(r.khat.bestFeedback || "-"),
           r.energy,
-          status.label,
-          r.lastActive ? new Date(r.lastActive).toLocaleString("id-ID") : "-",
-        ]
-          .map(escapeCsvCell)
-          .join(",");
-      }),
-    ];
+          sanitizeExcelText(status.label),
+          sanitizeExcelText(
+            r.lastActive ? new Date(r.lastActive).toLocaleString("id-ID") : "-"
+          ),
+        ];
+      });
 
-    // UTF-8 BOM (\uFEFF) wajib agar huruf Arab (mis. مُمْتَازٌ) terbaca rapi di Microsoft Excel Windows
-    const csvContent = "\uFEFF" + lines.join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const today = getLocalDateStamp();
+      const recapAoA: Array<Array<string | number>> = [
+        ["REKAP NILAI KELAS — ALKUTTAB (MAHARAH KITABAH)"],
+        [`Diekspor pada: ${exportedAtLabel} | Total Siswa: ${totalStudents}`],
+        [],
+        headers,
+        ...dataRows,
+      ];
 
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `rekap-nilai-alkuttab-${today}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+      const wsRecap = XLSX.utils.aoa_to_sheet(recapAoA);
+      wsRecap["!merges"] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
+      ];
+      wsRecap["!cols"] = computeAutoColWidths([headers, ...dataRows], 8, 40);
+      wsRecap["!autofilter"] = {
+        ref: XLSX.utils.encode_range({
+          s: { r: 3, c: 0 },
+          e: { r: 3 + dataRows.length, c: headers.length - 1 },
+        }),
+      };
+
+      // ── Sheet 2: Ringkasan Kelas ──
+      const totalEnergy = rows.reduce((sum, r) => sum + r.energy, 0);
+      let mumtazCount = 0;
+      let jayyidJiddanCount = 0;
+      let jayyidCount = 0;
+      let pendingGradeCount = 0;
+
+      for (const r of rows) {
+        if (r.khat.hasGrade) {
+          const { tier } = getPredikatRank(r.khat.bestGradeLabel);
+          if (tier === 3) mumtazCount += 1;
+          else if (tier === 2) jayyidJiddanCount += 1;
+          else if (tier === 1) jayyidCount += 1;
+        } else if (r.khat.total > 0) {
+          pendingGradeCount += 1;
+        }
+      }
+
+      const summaryTableRows: Array<Array<string | number>> = [
+        ["Indikator Kelas", "Nilai"],
+        ["Total Siswa", totalStudents],
+        ["Rata-rata Progres Kuis (%)", avgQuizScore],
+        ["Total Karya Khat Terkumpul", totalKhatSubmitted],
+        ["Total Karya Khat Dinilai", totalKhatGraded],
+        ["Total Energi Kelas", totalEnergy],
+        [],
+        ["Sebaran Predikat Papan Khat", "Jumlah Siswa"],
+        ["Mumtaz (مُمْتَازٌ)", mumtazCount],
+        ["Jayyid Jiddan (جَيِّدٌ جِدًّا)", jayyidJiddanCount],
+        ["Jayyid (جَيِّدٌ)", jayyidCount],
+        ["Menunggu Nilai", pendingGradeCount],
+      ];
+
+      const summaryAoA: Array<Array<string | number>> = [
+        ["RINGKASAN KELAS — ALKUTTAB (MAHARAH KITABAH)"],
+        [`Diekspor pada: ${exportedAtLabel}`],
+        [],
+        ...summaryTableRows,
+      ];
+
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoA);
+      wsSummary["!merges"] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+      ];
+      wsSummary["!cols"] = computeAutoColWidths(summaryTableRows, 14, 40);
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsRecap, "Rekap Nilai Siswa");
+      XLSX.utils.book_append_sheet(wb, wsSummary, "Ringkasan Kelas");
+
+      const today = getLocalDateStamp();
+      XLSX.writeFile(wb, `rekap-nilai-alkuttab-${today}.xlsx`, { compression: true });
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header & Tombol Ekspor CSV */}
+      {/* Header & Tombol Ekspor Excel (.xlsx) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-lapis sm:text-xl">
@@ -406,12 +496,12 @@ export default function GradeRecapTab({ students, submissions }: Props) {
 
         <button
           type="button"
-          onClick={handleExportCsv}
-          disabled={rows.length === 0}
+          onClick={handleExportExcel}
+          disabled={rows.length === 0 || exporting}
           className="btn-terracotta !min-h-11 !px-5 text-sm"
         >
           <Download className="h-4 w-4" strokeWidth={2} />
-          Unduh Rekap (.csv)
+          {exporting ? "Menyiapkan Excel..." : "Unduh Excel (.xlsx)"}
         </button>
       </div>
 
@@ -496,7 +586,7 @@ export default function GradeRecapTab({ students, submissions }: Props) {
               </span>
               <span className="block text-xs text-ink-soft">
                 Penjelasan singkat tiga indikator yang direkap pada tabel & berkas Excel
-                (.csv)
+                (.xlsx)
               </span>
             </span>
           </span>
@@ -564,7 +654,7 @@ export default function GradeRecapTab({ students, submissions }: Props) {
             Belum ada nilai untuk direkap
           </h3>
           <p className="mt-1.5 text-sm text-ink-soft">
-            Tabel rekap dan tombol <strong>Unduh Rekap (.csv)</strong> siap digunakan
+            Tabel rekap dan tombol <strong>Unduh Excel (.xlsx)</strong> siap digunakan
             begitu siswa masuk dan mengerjakan latihan Kuis atau Papan Khat.
           </p>
         </div>
